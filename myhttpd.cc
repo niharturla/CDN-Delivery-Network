@@ -56,7 +56,7 @@ int main( int argc, char ** argv )
   serverIPAddress.sin_port = htons((u_short) port);
   
   // Allocate a socket
-  int masterSocket =  socket(PAF_INET, SOCK_STREAM, 0);
+  int masterSocket =  socket(PF_INET, SOCK_STREAM, 0);
   if ( masterSocket < 0) {
     perror("socket");
     exit( -1 );
