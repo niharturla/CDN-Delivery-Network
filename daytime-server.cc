@@ -99,15 +99,18 @@ main( int argc, char ** argv )
 			      (socklen_t*)&alen);
 
     if ( slaveSocket < 0 ) {
-      perror( "accept" );
-      exit( -1 );
+      continue;
     }
 
-    // Process request.
-    processTimeRequest( slaveSocket );
+    int ret = fork();
 
-    // Close socket
-    close( slaveSocket );
+    if (ret == 0) {
+      processTimeRequest( slaveSocket );
+    }
+
+    close(slaveSocket);
+
+
   }
   
 }
@@ -175,5 +178,7 @@ processTimeRequest( int fd )
   // Send last newline
   const char * newline="\n";
   write(fd, newline, strlen(newline));
+
+  close(fd);
   
 }
