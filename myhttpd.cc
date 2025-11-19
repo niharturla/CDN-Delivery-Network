@@ -144,7 +144,7 @@ processHTTPRequest( int fd )
 
   // ==== Part 0: Always serve htdocs/index.html ====
 
-  const char *fileName = "htdocs/index.html";
+  const char *fileName = "http-root-dir/htdocs/index.html";
   int filefd = open( fileName, O_RDONLY );
 
   if ( filefd < 0 ) {
