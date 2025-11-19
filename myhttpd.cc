@@ -1,29 +1,24 @@
-
 const char * usage =
 "                                                               \n"
-"myhttpd:                                                \n"
+"myhttpd:                                                       \n"
 "                                                               \n"
 "Simple server program that shows how to use socket calls       \n"
 "in the server side.                                            \n"
 "                                                               \n"
 "To use it in one window type:                                  \n"
 "                                                               \n"
-"   myhttpd <port>                                       \n"
+"   myhttpd <port>                                              \n"
 "                                                               \n"
-"Where 1024 < port < 65536.             \n"
+"Where 1024 < port < 65536.                                     \n"
 "                                                               \n"
-"In another window type:                                       \n"
+"In another window type:                                        \n"
 "                                                               \n"
 "   telnet <host> <port>                                        \n"
 "                                                               \n"
-"where <host> is the name of the machine where daytime-server  \n"
-"is running. <port> is the port number you used when you run   \n"
-"daytime-server.                                               \n"
-"                                                               \n"
-"Then type your name and return. You will get a greeting and   \n"
-"the time of the day.                                          \n"
+"where <host> is the name of the machine where myhttpd          \n"
+"is running. <port> is the port number you used when you run    \n"
+"myhttpd.                                                       \n"
 "                                                               \n";
-
 
 #include <sys/types.h>
 #include <sys/socket.h>
@@ -34,14 +29,15 @@ const char * usage =
 #include <string.h>
 #include <stdio.h>
 #include <time.h>
+#include <sys/stat.h>   // <-- for fstat
+#include <fcntl.h>      // <-- for open
 
 int QueueLength = 5;
 
-// Processes time request
+// Processes HTTP request
 void processHTTPRequest( int socket );
 
-int
-main( int argc, char ** argv )
+int main( int argc, char ** argv )
 {
   // Print usage if not enough arguments
   if ( argc < 2 ) {
@@ -60,30 +56,32 @@ main( int argc, char ** argv )
   serverIPAddress.sin_port = htons((u_short) port);
   
   // Allocate a socket
-  int masterSocket =  socket(PF_INET, SOCK_STREAM, 0);
+  int masterSocket =  socket(PAF_INET, SOCK_STREAM, 0);
   if ( masterSocket < 0) {
     perror("socket");
     exit( -1 );
   }
 
-  // Set socket options to reuse port. Otherwise we will
-  // have to wait about 2 minutes before reusing the sae port number
+  // Set socket options to reuse port.
   int optval = 1; 
   int err = setsockopt(masterSocket, SOL_SOCKET, SO_REUSEADDR, 
-		       (char *) &optval, sizeof( int ) );
+                       (char *) &optval, sizeof( int ) );
+  if ( err < 0 ) {
+    perror("setsockopt");
+    // not fatal, but good to know
+  }
    
   // Bind the socket to the IP address and port
   int error = bind( masterSocket,
-		    (struct sockaddr *)&serverIPAddress,
-		    sizeof(serverIPAddress) );
+                    (struct sockaddr *)&serverIPAddress,
+                    sizeof(serverIPAddress) );
   if ( error ) {
     perror("bind");
     exit( -1 );
   }
   
-  // Put socket in listening mode and set the 
-  // size of the queue of unprocessed connections
-  error = listen( masterSocket, QueueLength);
+  // Put socket in listening mode
+  error = listen( masterSocket, QueueLength );
   if ( error ) {
     perror("listen");
     exit( -1 );
@@ -95,8 +93,8 @@ main( int argc, char ** argv )
     struct sockaddr_in clientIPAddress;
     int alen = sizeof( clientIPAddress );
     int slaveSocket = accept( masterSocket,
-			      (struct sockaddr *)&clientIPAddress,
-			      (socklen_t*)&alen);
+                              (struct sockaddr *)&clientIPAddress,
+                              (socklen_t*)&alen);
 
     if ( slaveSocket < 0 ) {
       perror( "accept" );
@@ -105,18 +103,15 @@ main( int argc, char ** argv )
 
     // Process request.
     processHTTPRequest( slaveSocket );
-
-    // Close socket
-    //close( slaveSocket );
+    // processHTTPRequest() closes slaveSocket
   }
-  
 }
 
 void
 processHTTPRequest( int fd )
 {
-  // Buffer used to store the name received from the client
-  const int MaxRequest = 8*1024;
+  // Buffer used to store the request from the client
+  const int MaxRequest = 8 * 1024;
   char request[ MaxRequest + 1 ];
   int requestLength = 0;
   int n;
@@ -124,57 +119,80 @@ processHTTPRequest( int fd )
   // Currently character read
   unsigned char newChar;
 
-  // Last character read
-  unsigned char lastChar = 0;
-
   //
-  // The client should send <name><cr><lf>
-  // Read the name of the client character by character until a
-  // <CR><LF> is found.
+  // Read until we reach "\r\n\r\n" (end of HTTP headers)
   //
-    
   while ( requestLength < MaxRequest &&
-	  ( n = read( fd, &newChar, sizeof(newChar) ) ) > 0 ) {
+          ( n = read( fd, &newChar, sizeof(newChar) ) ) > 0 ) {
 
-    request[requestLength]=newChar;
+    request[requestLength] = newChar;
     requestLength++;
 
     if ( requestLength >= 4 &&
-         request[requestLength-4] == '\015' && 
-         request[requestLength-3] == '\012' &&
+         request[requestLength-4] == '\015' &&  // \r
+         request[requestLength-3] == '\012' &&  // \n
          request[requestLength-2] == '\015' &&
          request[requestLength-1] == '\012') {
-      // Discard previous <CR> from name
       break;
     }
   }
 
-  // Add null character at the end of the string
-  request[requestLength]=0;
+  // Add null terminator
+  request[requestLength] = 0;
 
-  printf( "REQUEST%s\n", request);
+  printf( "REQUEST:\n%s\n", request );
 
-  // Response
-  const char *responseHeader = 
-    "HTTP/1.1 200 Document follows \015\012"
-    "Server: CS252 \015\012"
-    "Content-type: text/html \015\012" // Replace text/html with content type
-    "\015\012";
+  // ==== Part 0: Always serve htdocs/index.html ====
 
-  write( fd, responseHeader, strlen( responseHeader ) );
+  const char *fileName = "htdocs/index.html";
+  int filefd = open( fileName, O_RDONLY );
 
-  const char * document = "<H1>Welcome to CS252 HTTPServer!!!";
+  if ( filefd < 0 ) {
+    // Simple 404 if index.html is missing
+    const char *notFoundHeader =
+      "HTTP/1.1 404 Not Found\r\n"
+      "Server: CS252\r\n"
+      "Content-type: text/html\r\n"
+      "\r\n";
+    const char *notFoundBody =
+      "<h1>404 Not Found</h1>\n";
 
-  // instead of returning constant document, return the request document
-  // compute the content type 
-  // FInd length of file: fstat
-  // allocate a buffer of the size of the file using malloc
-  // read entire file into buffer
-  // write response header with correct content type to fd
-  // write the document to fd
-  // close fd
-  // free buffer
+    write( fd, notFoundHeader, strlen( notFoundHeader ) );
+    write( fd, notFoundBody, strlen( notFoundBody ) );
+    close( fd );
+    return;
+  }
 
-  write( fd, document, strlen(document) );
-  close(fd);
+  // Get file size
+  struct stat statbuf;
+  if ( fstat( filefd, &statbuf ) < 0 ) {
+    perror( "fstat" );
+    close( filefd );
+    close( fd );
+    return;
+  }
+
+  int fileSize = (int) statbuf.st_size;
+
+  // Build and send HTTP response header
+  char header[1024];
+  int headerLen = snprintf( header, sizeof(header),
+    "HTTP/1.1 200 OK\r\n"
+    "Server: CS252\r\n"
+    "Content-type: text/html\r\n"
+    "Content-Length: %d\r\n"
+    "\r\n",
+    fileSize );
+
+  write( fd, header, headerLen );
+
+  // Stream file contents
+  char buffer[1024];
+  while ( (n = read( filefd, buffer, sizeof(buffer) )) > 0 ) {
+    write( fd, buffer, n );
+  }
+
+  close( filefd );
+  close( fd );
 }
+
