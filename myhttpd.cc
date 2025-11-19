@@ -107,7 +107,7 @@ main( int argc, char ** argv )
     processHTTPRequest( slaveSocket );
 
     // Close socket
-    close( slaveSocket );
+    //close( slaveSocket );
   }
   
 }
@@ -158,11 +158,23 @@ processHTTPRequest( int fd )
   const char *responseHeader = 
     "HTTP/1.1 200 Document follows \015\012"
     "Server: CS252 \015\012"
-    "Content-type: text/html \015\012"
+    "Content-type: text/html \015\012" // Replace text/html with content type
     "\015\012";
 
   write( fd, responseHeader, strlen( responseHeader ) );
 
   const char * document = "<H1>Welcome to CS252 HTTPServer!!!";
+
+  // instead of returning constant document, return the request document
+  // compute the content type 
+  // FInd length of file: fstat
+  // allocate a buffer of the size of the file using malloc
+  // read entire file into buffer
+  // write response header with correct content type to fd
+  // write the document to fd
+  // close fd
+  // free buffer
+
   write( fd, document, strlen(document) );
+  close(fd);
 }
