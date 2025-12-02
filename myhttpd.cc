@@ -186,6 +186,7 @@ void processHTTPRequest( int fd ) {
   // Authentication check
 
   const char* clientToken = findAuthorizationHeader(request);
+  printf("%s\n", clientToken);
 
   if (clientToken == NULL || strcmp(clientToken, AUTH_REQUIRED) != 0) {
     printf("No authetication passed");
