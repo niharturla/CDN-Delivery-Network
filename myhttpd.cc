@@ -46,8 +46,18 @@ const char* findAuthorizationHeader(const char*);
 void sendUnauthorizedResponse(int);
 void* threadWorker(void*);
 void* poolWorker(void*);
+int checkMode(const char*);
 
 pthread_mutex_t accept_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+
+int checkMode(const char* arg) {
+    if (strcmp(arg, "-f") == 0) return 1;   // fork mode
+    if (strcmp(arg, "-t") == 0) return 2;   // thread per request
+    if (strcmp(arg, "-p") == 0) return 3;   // thread pool
+    return 0;  // not a mode: must be a port
+}
+
 
 void* poolWorker(void* arg) {
     int masterSocket = *(int*)arg;
