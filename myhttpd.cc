@@ -45,6 +45,36 @@ void processHTTPRequest( int socket );
 const char* findAuthorizationHeader(const char*);
 void sendUnauthorizedResponse(int);
 void* threadWorker(void*);
+void* poolWorker(void*);
+
+pthread_mutex_t accept_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+void* poolWorker(void* arg) {
+    int masterSocket = *(int*)arg;
+
+    while (1) {
+        struct sockaddr_in clientIPAddress;
+        socklen_t alen = sizeof(clientIPAddress);
+
+        pthread_mutex_lock(&accept_mutex); // add the mutex lock
+        int slaveSocket = accept(masterSocket, 
+            (struct sockaddr*)&clientIPAddress,
+            &alen);
+        pthread_mutex_unlock(&accept_mutex);
+
+        if (slaveSocket < 0) {
+            perror("accept");
+            continue;
+        }
+
+        processHTTPRequest(slaveSocket);
+        close(slaveSocket);
+    }
+
+    return NULL;
+}
+
+
 
 void* threadWorker(void* arg) {
     int fd = *(int*)arg;
@@ -66,26 +96,19 @@ int main( int argc, char ** argv )
 
   // handle -f
   bool use_fork = false;
+  bool use_pool = false;
   bool use_thread = false;
   int portIndex;
 
   use_fork = (strcmp(argv[1], "-f") == 0) ? true:false;
   use_thread = (strcmp(argv[1], "-t") == 0) ?  true:false;
-  //use_pool = (strcmp(argv[1], "-p") == 0) ? true: false;
+  use_pool = (strcmp(argv[1], "-p") == 0) ? true: false;
 
-  if (use_fork || use_thread) {
+  if (use_fork || use_thread || use_pool) {
     portIndex = 2;
   } else {
     portIndex = 1;
   }
-
-  /*if (strcmp(argv[1], "-f") == 0) {
-    use_fork = true;
-    portIndex = 2;
-  } else {
-    portIndex = 1;
-  }*/
-
 
   // Get the port from the arguments
   int port = atoi( argv[portIndex] );
@@ -137,6 +160,22 @@ int main( int argc, char ** argv )
   sa.sa_flags = SA_RESTART;
   sigaction(SIGCHLD, &sa, NULL);
 
+
+
+  if (use_pool) {
+    pthread_t workers[5];
+
+    for (int i = 0; i < 5; i++) {
+        pthread_create(&workers[i], NULL, poolWorker, &masterSocket);
+    }
+
+    // Main thread should wait forever so program doesn’t exit
+    while (1) {
+        pause();
+    }
+  }
+
+
   while ( 1 ) {
 
     // Accept incoming connections
@@ -171,6 +210,7 @@ int main( int argc, char ** argv )
         // clean up zombie processes
 
       } else {
+      // parent process waits for another request
         close(slaveSocket);
         continue;
       }
@@ -189,10 +229,10 @@ int main( int argc, char ** argv )
       pthread_detach(thread);
       continue; // skip to next accept
     }
-    
+
+
     // in the parent process
 
-    // regular 
     processHTTPRequest(slaveSocket);
     close(slaveSocket);
 
