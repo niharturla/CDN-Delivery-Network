@@ -30,6 +30,7 @@ const char * usage =
 #include <stdio.h>
 #include <time.h>
 #include <sys/stat.h>   // <-- for fstat
+#include <signal.h>
 #include <fcntl.h>      // <-- for open
 
 // Change this to your own base64(username:password)
