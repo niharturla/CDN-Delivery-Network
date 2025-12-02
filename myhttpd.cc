@@ -230,7 +230,7 @@ void processHTTPRequest( int fd ) {
 
   // open file
 
-  int filefd = open( fileName, O_RDONLY );
+  int filefd = open( filename, O_RDONLY );
 
   if ( filefd < 0 ) {
     // Simple 404 if index.html is missing
