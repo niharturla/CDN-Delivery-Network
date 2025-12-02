@@ -32,10 +32,16 @@ const char * usage =
 #include <sys/stat.h>   // <-- for fstat
 #include <fcntl.h>      // <-- for open
 
+// Change this to your own base64(username:password)
+const char* AUTH_REALM = "The_Great_Realm_of_CS252";
+const char* AUTH_REQUIRED = "bmloYXIxMjM6cHVyZHVlY3MxMjMq";
+
 int QueueLength = 5;
 
 // Processes HTTP request
 void processHTTPRequest( int socket );
+const char* findAuthorizationHeader(const char*);
+void sendUnauthorizedResponse(int);
 
 int main( int argc, char ** argv )
 {
@@ -87,6 +93,8 @@ int main( int argc, char ** argv )
     exit( -1 );
   }
 
+  // synchronous, single-threaded server
+
   while ( 1 ) {
 
     // Accept incoming connections
@@ -107,9 +115,42 @@ int main( int argc, char ** argv )
   }
 }
 
-void
-processHTTPRequest( int fd )
-{
+const char* findAuthorizationHeader(const char* request) {
+
+  const char* auth_header = strstr(request, "Authorization: Basic ");
+  if (!auth_header) return NULL;
+
+  auth_header += strlen("Authorization: Basic ");
+
+  static char token[256];
+  int i = 0;
+  
+  while (auth_header[i] != '\r' && auth_header[i] != '\n' && i < 255) {
+
+    token[i] = auth_header[i];
+    i++;
+  }
+
+  token[i] = '\0';
+  return token;
+
+}
+
+void sendUnauthorizedResponse(int fd) {
+    char buffer[1024];
+    int len = snprintf(buffer, sizeof(buffer),
+        "HTTP/1.1 401 Unauthorized\r\n"
+        "WWW-Authenticate: Basic realm=\"%s\"\r\n"
+        "Content-Type: text/html\r\n"
+        "\r\n"
+        "<h1>401 Unauthorized</h1>\n",
+        AUTH_REALM);
+
+    write(fd, buffer, len);
+}
+
+
+void processHTTPRequest( int fd ) {
   // Buffer used to store the request from the client
   const int MaxRequest = 8 * 1024;
   char request[ MaxRequest + 1 ];
@@ -140,11 +181,55 @@ processHTTPRequest( int fd )
   // Add null terminator
   request[requestLength] = 0;
 
-  printf( "REQUEST:\n%s\n", request );
+  printf("REQUEST:\n%s\n", request );
 
-  // ==== Part 0: Always serve htdocs/index.html ====
+  // Authentication check
 
-  const char *fileName = "http-root-dir/htdocs/index.html";
+  const char* clientToken = findAuthorizationHeader(request);
+
+  if (clientToken == NULL || strcmp(clientToken, AUTH_REQUIRED) != 0) {
+    printf("No authetication passed");
+    sendUnauthorizedResponse(fd);
+    close(fd);
+    return;
+  }
+  
+  char method[16], path[1024], protocol[16];
+  sscanf(request, "%s %s %s", method, path, protocol);
+
+  
+
+  // authetication is ok
+  if (strcmp(method, "GET") != 0) {
+      const char* err =
+            "HTTP/1.1 501 Not Implemented\r\n"
+            "Content-Type: text/html\r\n"
+            "\r\n"
+            "<h1>501 Not Implemented</h1>";
+      write(fd, err, strlen(err));
+      close(fd);
+      return;
+  }
+  // Always serve htdocs/index.html
+
+  //const char *fileName = "http-root-dir/htdocs/index.html";
+
+  char filename[2048];
+
+  if (strcmp(path, "/") == 0) {
+    sprintf(filename, "http-root-dir/htdocs/index.html");
+  } else {
+    const char* p = path;
+
+    if (p[1] && strchr(p+1, '/') == NULL) {
+      sprintf(filename, "http-root-dir/htdocs%s", p);
+    } else {
+      sprintf(filename, "http-root-dir%s", p);
+    }
+  }
+
+  // open file
+
   int filefd = open( fileName, O_RDONLY );
 
   if ( filefd < 0 ) {
