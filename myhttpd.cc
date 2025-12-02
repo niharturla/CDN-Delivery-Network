@@ -170,37 +170,41 @@ int main( int argc, char ** argv )
         exit(0);
         // clean up zombie processes
 
-      }
-    } else {
-      // thread each process that arrives
-      if (use_thread) {
+      } else {
+        // thread each process that arrives
+        if (use_thread) {
 
-        pthread_t thr;
-        int* fdptr = (int*) malloc(sizeof(int));
-        *fdptr = slaveSocket;
+          pthread_t thr;
+          int* fdptr = (int*) malloc(sizeof(int));
+          *fdptr = slaveSocket;
 
-        int rc = pthread_create(&thr, NULL, threadWorker, fdptr);
+          int rc = pthread_create(&thr, NULL, threadWorker, fdptr);
 
-        if (rc != 0) {
+          if (rc != 0) {
 
-          perror("pthread_create");
-          close(slaveSocket);
-          free(fdptr);
+            perror("pthread_create");
+            close(slaveSocket);
+            free(fdptr);
+            continue;
+          } 
+
+          pthread_detach(thr);
           continue;
+
+        } else {
+
+          processHTTPRequest(slaveSocket);
+          close(slaveSocket);
+          continue;
+
         }
 
-        pthread_detach(thr);
-        continue;
-
-      } else {
-
-        processHTTPRequest(slaveSocket);
-        close(slaveSocket);
-        continue;
-
       }
 
+    }
+
   }
+
 }
 
 const char* findAuthorizationHeader(const char* request) {
