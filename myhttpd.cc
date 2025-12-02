@@ -71,9 +71,9 @@ int main( int argc, char ** argv )
 
   use_fork = (strcmp(argv[1], "-f") == 0) ? true:false;
   use_thread = (strcmp(argv[1], "-t") == 0) ?  true:false;
-  use_pool = (strcmp(argv[1], "-p") == 0) ? true: false;
+  //use_pool = (strcmp(argv[1], "-p") == 0) ? true: false;
 
-  if (use_fork || use_thread || use_pool) {
+  if (use_fork || use_thread) {
     portIndex = 2;
   } else {
     portIndex = 1;
