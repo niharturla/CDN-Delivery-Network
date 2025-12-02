@@ -189,7 +189,7 @@ int main( int argc, char ** argv )
           continue;
         }
 
-        pthread_detach(thread);
+        pthread_detach(thr);
         continue;
 
       } else {
