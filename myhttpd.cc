@@ -25,6 +25,7 @@ const char * usage =
 #include <netinet/in.h>
 #include <netdb.h>
 #include <unistd.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -43,6 +44,17 @@ int QueueLength = 5;
 void processHTTPRequest( int socket );
 const char* findAuthorizationHeader(const char*);
 void sendUnauthorizedResponse(int);
+void* threadWorker(void*);
+
+void* threadWorker(void* arg) {
+    int fd = *(int*)arg;
+    free(arg);                  // we malloc fd, so free it here
+    processHTTPRequest(fd);
+    close(fd);
+
+    return NULL;                // thread exits
+}
+
 
 int main( int argc, char ** argv )
 {
@@ -54,14 +66,26 @@ int main( int argc, char ** argv )
 
   // handle -f
   bool use_fork = false;
+  bool use_thread = false;
   int portIndex;
 
-  if (strcmp(argv[1], "-f") == 0) {
-    use_fork = true;
+  use_fork = (strcmp(argv[1], "-f") == 0) ? true:false;
+  use_thread = (strcmp(argv[1], "-t") == 0) ?  true:false;
+  use_pool = (strcmp(argv[1], "-p") == 0) ? true: false;
+
+  if (use_fork || use_thread || use_pool) {
     portIndex = 2;
   } else {
     portIndex = 1;
   }
+
+  /*if (strcmp(argv[1], "-f") == 0) {
+    use_fork = true;
+    portIndex = 2;
+  } else {
+    portIndex = 1;
+  }*/
+
 
   // Get the port from the arguments
   int port = atoi( argv[portIndex] );
@@ -148,11 +172,33 @@ int main( int argc, char ** argv )
 
       }
     } else {
-      processHTTPRequest(slaveSocket);
-    }
+      // thread each process that arrives
+      if (use_thread) {
 
-    close(slaveSocket);
-    continue;
+        pthread_t thr;
+        int* fdptr = (int*) malloc(sizeof(int));
+        *fdptr = slaveSocket;
+
+        int rc = pthread_create(&thr, NULL, threadWorker, fdptr);
+
+        if (rc != 0) {
+
+          perror("pthread_create");
+          close(slaveSocket);
+          free(fdptr);
+          continue;
+        }
+
+        pthread_detach(thread);
+        continue;
+
+      } else {
+
+        processHTTPRequest(slaveSocket);
+        close(slaveSocket);
+        continue;
+
+      }
 
   }
 }
