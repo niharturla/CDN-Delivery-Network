@@ -142,7 +142,6 @@ void sendUnauthorizedResponse(int fd) {
         "HTTP/1.1 401 Unauthorized\r\n"
         "WWW-Authenticate: Basic realm=\"%s\"\r\n"
         "\r\n"
-        "<h1>401 Unauthorized</h1>\n",
         AUTH_REALM);
 
     write(fd, buffer, len);
