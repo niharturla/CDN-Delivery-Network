@@ -51,10 +51,21 @@ int main( int argc, char ** argv )
     fprintf( stderr, "%s", usage );
     exit( -1 );
   }
-  
+
+  // handle -f
+  bool use_fork = false;
+  int portIndex;
+
+  if (strcmp(argv[1], "-f") == 0) {
+    use_fork = true;
+    portIndex = 2;
+  } else {
+    portIndex = 1;
+  }
+
   // Get the port from the arguments
-  int port = atoi( argv[1] );
-  
+  int port = atoi( argv[portIndex] );
+
   // Set the IP address and port for this server
   struct sockaddr_in serverIPAddress; 
   memset( &serverIPAddress, 0, sizeof(serverIPAddress) );
