@@ -95,6 +95,12 @@ int main( int argc, char ** argv )
 
   // synchronous, single-threaded server
 
+  struct sigaction sa;
+  sa.sa_handler = SIG_IGN;
+  sigemptyset(&sa.sa_mask);
+  sa.sa_flags = SA_RESTART;
+  sigaction(SIGCHILD, &sa, NULL);
+
   while ( 1 ) {
 
     // Accept incoming connections
@@ -109,9 +115,27 @@ int main( int argc, char ** argv )
       exit( -1 );
     }
 
-    // Process request.
-    processHTTPRequest( slaveSocket );
-    // processHTTPRequest() closes slaveSocket
+    // fork each process
+    int ret = fork();
+
+    if (ret < 0) {
+      perror(" fork "); 
+      close(slaveSocket);
+      continue;
+    }
+
+    if (ret == 0) {
+      // in the child, it will process the http request, so what we need to do is call the process func
+      close(masterSocket); // child does not accept further requests
+      processHTTPRequest(slaveSocket);
+      close(slaveSocket);
+      exit(0);
+      // clean up zombie processes
+
+    }
+
+    close(slaveSocket);
+
   }
 }
 
