@@ -129,7 +129,7 @@ int main( int argc, char ** argv )
 
     // fork each process
 
-    if (useFork) {
+    if (use_fork) {
       int ret = fork();
 
       if (ret < 0) {
