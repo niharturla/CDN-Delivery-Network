@@ -128,25 +128,31 @@ int main( int argc, char ** argv )
     }
 
     // fork each process
-    int ret = fork();
 
-    if (ret < 0) {
-      perror(" fork "); 
-      close(slaveSocket);
-      continue;
-    }
+    if (useFork) {
+      int ret = fork();
 
-    if (ret == 0) {
-      // in the child, it will process the http request, so what we need to do is call the process func
-      close(masterSocket); // child does not accept further requests
+      if (ret < 0) {
+        perror(" fork "); 
+        close(slaveSocket);
+        continue;
+      }
+
+      if (ret == 0) {
+        // in the child, it will process the http request, so what we need to do is call the process func
+        close(masterSocket); // child does not accept further requests
+        processHTTPRequest(slaveSocket);
+        close(slaveSocket);
+        exit(0);
+        // clean up zombie processes
+
+      }
+    } else {
       processHTTPRequest(slaveSocket);
-      close(slaveSocket);
-      exit(0);
-      // clean up zombie processes
-
     }
 
     close(slaveSocket);
+    continue;
 
   }
 }
