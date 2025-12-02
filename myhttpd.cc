@@ -141,7 +141,7 @@ void sendUnauthorizedResponse(int fd) {
     int len = snprintf(buffer, sizeof(buffer),
         "HTTP/1.1 401 Unauthorized\r\n"
         "WWW-Authenticate: Basic realm=\"%s\"\r\n"
-        "\r\n"
+        "\r\n",
         AUTH_REALM);
 
     write(fd, buffer, len);
