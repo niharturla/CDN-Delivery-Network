@@ -94,24 +94,45 @@ int main( int argc, char ** argv )
     exit( -1 );
   }
 
-  // handle -f
+  int port = 8000; // default
   bool use_fork = false;
-  bool use_pool = false;
   bool use_thread = false;
-  int portIndex;
+  bool use_pool = false;
 
-  use_fork = (strcmp(argv[1], "-f") == 0) ? true:false;
-  use_thread = (strcmp(argv[1], "-t") == 0) ?  true:false;
-  use_pool = (strcmp(argv[1], "-p") == 0) ? true: false;
+  if (argc == 1) {
+    // no flags, no port → default iterative mode
+  }
+  else if (argc == 2) {
+    int mode = checkMode(argv[1]);
+    if (mode == 1) use_fork = true;
+    else if (mode == 2) use_thread = true;
+    else if (mode == 3) use_pool = true;
+    else {
+        port = atoi(argv[1]);  // single argument is a port
+    }
+  }
+  else if (argc == 3) {
+    int mode = checkMode(argv[1]);
+    if (mode == 0) {
+        fprintf(stderr, "%s", usage);
+        exit(-1);
+    }
+    if (mode == 1) use_fork = true;
+    if (mode == 2) use_thread = true;
+    if (mode == 3) use_pool = true;
 
-  if (use_fork || use_thread || use_pool) {
-    portIndex = 2;
-  } else {
-    portIndex = 1;
+    port = atoi(argv[2]);
+  }
+  else {
+    fprintf(stderr, "%s", usage);
+    exit(-1);
   }
 
-  // Get the port from the arguments
-  int port = atoi( argv[portIndex] );
+  // Validate port range
+  if (port <= 1024 || port >= 65536) {
+    fprintf(stderr, "Invalid port number %d\n", port);
+    exit(-1);
+  }
 
   // Set the IP address and port for this server
   struct sockaddr_in serverIPAddress; 
