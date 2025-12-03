@@ -354,7 +354,17 @@ void processHTTPRequest( int fd ) {
   char method[16], path[1024], protocol[16];
   sscanf(request, "%s %s %s", method, path, protocol);
 
-  
+  // Reject any path containing ".." (directory traversal)
+  if (strstr(path, "..") != NULL) {
+    const char* forbidden =
+        "HTTP/1.1 403 Forbidden\r\n"
+        "Content-Type: text/html\r\n"
+        "\r\n"
+        "<h1>403 Forbidden</h1>";
+    write(fd, forbidden, strlen(forbidden));
+    return;
+  }
+
 
   // authetication is ok
   if (strcmp(method, "GET") != 0) {
