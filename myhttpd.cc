@@ -375,7 +375,7 @@ void processHTTPRequest( int fd ) {
       write(fd, err, strlen(err));
       close(fd);
       return;
-  }i
+  }
   // Always serve htdocs and svg
 
   //const char *fileName = "http-root-dir/htdocs/index.html";
