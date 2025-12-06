@@ -85,7 +85,6 @@ void* poolWorker(void* arg) {
 }
 
 
-
 void* threadWorker(void* arg) {
     int fd = *(int*)arg;
     free(arg);                  // we malloc fd, so free it here
@@ -376,8 +375,8 @@ void processHTTPRequest( int fd ) {
       write(fd, err, strlen(err));
       close(fd);
       return;
-  }
-  // Always serve htdocs/index.html
+  }i
+  // Always serve htdocs and svg
 
   //const char *fileName = "http-root-dir/htdocs/index.html";
 
@@ -389,8 +388,11 @@ void processHTTPRequest( int fd ) {
     const char* p = path;
 
     if (p[1] && strchr(p+1, '/') == NULL) {
+      printf("in htdocs");
+      printf("%s", p);
       sprintf(filename, "http-root-dir/htdocs%s", p);
     } else {
+      printf("in root dir");
       sprintf(filename, "http-root-dir%s", p);
     }
   }
