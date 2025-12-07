@@ -463,6 +463,7 @@ void sendDirectoryListing(
     html << "<tr><th>Name</th><th>Size</th><th>Last Modified</th></tr>\n";
 
     // Parent Directory
+    /*
     std::string parent(requestPath);
     if (parent.size()>1) {
         size_t p = parent.find_last_of('/');
@@ -477,6 +478,39 @@ void sendDirectoryListing(
       "<td><img src=\"/http-root-dir/icons/back.xbm\"> "
       "<a href=\"" << parent << "/\">Parent Directory</a></td>"
       "<td>--</td><td>--</td></tr>\n";
+  */
+
+
+    // ---------------------
+    // Build Parent Directory Link
+    // ---------------------
+    std::string parent = requestPath;
+
+    // Ensure requestPath ends with '/'
+    if (!parent.empty() && parent.back() != '/')
+      parent += "/";
+
+    // Remove trailing '/'
+    parent = parent.substr(0, parent.size() - 1);
+    
+    // Find previous '/'
+    size_t slash = parent.find_last_of('/');
+    if (slash != std::string::npos)
+      parent = parent.substr(0, slash);
+    else
+      parent = "/";
+
+    // Ensure not empty
+    if (parent.empty())
+      parent = "/";
+
+html <<
+  "<tr>"
+  "<td><img src=\"/icons/back.xbm\"> "
+  "<a href=\"" << parent << "/\">Parent Directory</a></td>"
+  "<td>--</td><td>--</td>"
+  "</tr>\n";
+
 
     // Directory entries
     for (auto &it : items) {
