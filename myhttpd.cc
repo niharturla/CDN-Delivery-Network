@@ -474,7 +474,7 @@ void sendDirectoryListing(
 
     html <<
       "<tr>"
-      "<td><img src=\"/icons/back.xbm\"> "
+      "<td><img src=\"/http-root-dir/icons/back.xbm\"> "
       "<a href=\"" << parent << "/\">Parent Directory</a></td>"
       "<td>--</td><td>--</td></tr>\n";
 
