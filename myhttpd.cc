@@ -312,9 +312,9 @@ void processHTTPRequest(int fd) {
     }
 
     char filename[4096];
-    /*
+    
 
-    if (strcmp(cleanPath,"/")==0) {
+  /*  if (strcmp(cleanPath,"/")==0) {
         sprintf(filename,"http-root-dir/htdocs/index.html");
     }
     else {
@@ -326,23 +326,22 @@ void processHTTPRequest(int fd) {
         else
             sprintf(filename,"http-root-dir%s", p);
 
-
-
     }
 */
 
-    // special-case /icons
-if (strncmp(cleanPath, "/icons/", 7) == 0) {
+    // Case 1: root → serve index.html
+if (strcmp(cleanPath, "/") == 0) {
+    sprintf(filename, "http-root-dir/htdocs/index.html");
+}
+// Case 2: icons directory stays outside htdocs
+else if (strncmp(cleanPath, "/icons/", 7) == 0) {
     sprintf(filename, "http-root-dir%s", cleanPath);
 }
-// if cleanPath maps to a directory under htdocs
-else if (stat(("http-root-dir/htdocs" + std::string(cleanPath)).c_str(), &st) == 0) {
+// Case 3: everything else inside htdocs by default
+else {
     sprintf(filename, "http-root-dir/htdocs%s", cleanPath);
 }
-// default
-else {
-    sprintf(filename, "http-root-dir%s", cleanPath);
-}
+
 
 
     //
