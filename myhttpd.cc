@@ -346,7 +346,7 @@ void processHTTPRequest(int fd) {
         dup2(fd, STDOUT_FILENO);
         printf("HTTP/1.1 200 Document follows\r\n");
         printf("Server: CS252 Lab 5 Server\r\n");
-        print("\r\n");
+        printf("\r\n");
         fflush(stdout);
         setenv("REQUEST_METHOD", "GET", 1);
         setenv("SCRIPT_NAME", scriptName, 1);
