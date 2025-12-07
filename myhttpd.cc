@@ -499,10 +499,25 @@ void sendDirectoryListing(
     // Directory entries
     for (auto &it : items) {
         // Build link
+        /*
         std::string link = requestPath;
         if (!link.empty() && link.back()!='/') link += "/";
         link += it.name;
-        if (it.isDir) link += "/";
+        if (it.isDir) link += "/";*/
+
+
+        // Always make requestPath absolute
+      std::string base = requestPath;
+      if (base.empty()) base = "/";
+      if (base[0] != '/') base = "/" + base;
+
+      // Ensure base ends with "/"
+      if (base.back() != '/')
+        base += "/";
+
+      std::string link = base + it.name;
+      if (it.isDir) link += "/";
+
 
         // Choose icon
         std::string icon;
