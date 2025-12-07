@@ -50,7 +50,8 @@ const char * usage =
 //
 const char* AUTH_REALM = "The_Great_Realm_of_CS252";
 const char* AUTH_REQUIRED = "bmloYXIxMjM6cHVyZHVlY3MxMjMq";
-
+const char* QUERY_STRING = "";
+const char* REQUEST_METHOD="GET";
 int QueueLength = 5;
 
 void processHTTPRequest(int fd);
@@ -328,6 +329,62 @@ void processHTTPRequest(int fd) {
 
     }
 */
+
+
+    // detect cgi-bin
+    if (strncmp(cleanPath, "/cgi-bin/", 9) == 0) {
+
+      // extract the script name and query params
+      char scriptPath[4096];
+      char script[2048];
+      char *qs = strchr(cleanPath, '?');
+
+      if (qs) {
+        *qs = '\0';
+        qs++;
+      }
+
+      // qs contains stuff after ?
+      sprintf(scriptPath, "http-root-dir%s", cleanPath);
+      const char* scriptName = cleanPath + 9;
+
+      // fork child to execute cgi
+      int pid = fork();
+      if (pid < 0) {
+        perror("fork");
+        return;
+      }
+
+      // child
+
+      if (pid == 0) {
+        // redirect stdout to socket
+        dup2(fd, STDOUT_FILENO);
+        setenv("REQUEST_METHOD", "GET", 1);
+        if (qs) {
+          setenv("QUERY_STRING", qs, 1);
+        else {
+          setenv("QUERY_STRING", "", 1);
+        }
+
+        char* argv[2];
+        argv[0] = (char*) scriptName;
+        argv[1]=NULL;
+
+        execv(scriptPath, argv);
+
+        perror("evecv");
+        exit(1);
+      }
+
+    }
+
+    waitpid(pid, NULL, 0);
+    return;
+  }
+
+
+      
 
     // Case 1: root → serve index.html
 if (strcmp(cleanPath, "/") == 0) {
