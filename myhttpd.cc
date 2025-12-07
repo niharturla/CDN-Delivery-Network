@@ -36,6 +36,7 @@ const char * usage =
 #include <fcntl.h>
 #include <dirent.h>
 #include <ctype.h>
+#include <cstddef>
 
 //
 // Authentication configuration
