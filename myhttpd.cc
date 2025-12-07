@@ -382,6 +382,8 @@ void sendDirectoryListing(
     const char* requestPath,
     const char* sortMode
 ) {
+
+    printf("%s",requestPath);
     DIR* dir = opendir(dirpath);
     if (!dir) {
         const char* s =
