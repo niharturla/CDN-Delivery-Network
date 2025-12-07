@@ -50,8 +50,7 @@ const char * usage =
 //
 const char* AUTH_REALM = "The_Great_Realm_of_CS252";
 const char* AUTH_REQUIRED = "bmloYXIxMjM6cHVyZHVlY3MxMjMq";
-const char* QUERY_STRING = "";
-const char* REQUEST_METHOD="GET";
+
 int QueueLength = 5;
 
 void processHTTPRequest(int fd);
@@ -313,23 +312,6 @@ void processHTTPRequest(int fd) {
     }
 
     char filename[4096];
-    
-
-  /*  if (strcmp(cleanPath,"/")==0) {
-        sprintf(filename,"http-root-dir/htdocs/index.html");
-    }
-    else {
-        // If only one component, search in htdocs
-        const char* p = cleanPath;
-
-        if (p[1] && strchr(p+1,'/') == NULL)
-            sprintf(filename,"http-root-dir/htdocs%s", p);
-        else
-            sprintf(filename,"http-root-dir%s", p);
-
-    }
-*/
-
 
     // detect cgi-bin
     if (strncmp(cleanPath, "/cgi-bin/", 9) == 0) {
@@ -363,7 +345,7 @@ void processHTTPRequest(int fd) {
         setenv("REQUEST_METHOD", "GET", 1);
         if (qs) {
           setenv("QUERY_STRING", qs, 1);
-        else {
+        } else {
           setenv("QUERY_STRING", "", 1);
         }
 
@@ -376,8 +358,6 @@ void processHTTPRequest(int fd) {
         perror("evecv");
         exit(1);
       }
-
-    }
 
     waitpid(pid, NULL, 0);
     return;
