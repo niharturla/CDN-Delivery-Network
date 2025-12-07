@@ -35,6 +35,14 @@ const char * usage =
 #include <fcntl.h>      // <-- for open
 #include <sstream>
 
+
+#include <dirent.h>     // DIR, opendir, readdir, closedir
+#include <vector>       // std::vector
+#include <string>       // std::string
+#include <sstream>      // std::stringstream
+#include <algorithm>    // std::sort
+#include <limits.h>     // PATH_MAX (optional)
+
 // Change this to your own base64(username:password)
 const char* AUTH_REALM = "The_Great_Realm_of_CS252";
 const char* AUTH_REQUIRED = "bmloYXIxMjM6cHVyZHVlY3MxMjMq";
