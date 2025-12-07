@@ -48,6 +48,112 @@ void* threadWorker(void*);
 void* poolWorker(void*);
 int checkMode(const char*);
 
+void sendDirectoryListing(int fd, const char* dirpath, const char* requestPath);
+
+void sendDirectoryListing(int fd, const char* dirpath, const char* requestPath) {
+    DIR* dir = opendir(dirpath);
+    if (!dir) {
+        const char* err =
+            "HTTP/1.1 403 Forbidden\r\n"
+            "Content-Type: text/html\r\n"
+            "\r\n"
+            "<h1>403 Forbidden</h1>";
+        write(fd, err, strlen(err));
+        return;
+    }
+
+    // Collect directory entries
+    struct dirent* entry;
+    struct stat st;
+    char fullpath[4096];
+
+    struct Item {
+        std::string name;
+        bool isDir;
+        long size;
+        long mtime;
+    };
+
+    std::vector<Item> items;
+
+    while ((entry = readdir(dir)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0) continue;
+
+        snprintf(fullpath, sizeof(fullpath), "%s/%s", dirpath, entry->d_name);
+
+        if (stat(fullpath, &st) < 0) continue;
+
+        Item item;
+        item.name = entry->d_name;
+        item.isDir = S_ISDIR(st.st_mode);
+        item.size = (long) st.st_size;
+        item.mtime = (long) st.st_mtime;
+
+        items.push_back(item);
+    }
+
+    closedir(dir);
+
+    // Sort alphabetically
+    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b){
+        return a.name < b.name;
+    });
+
+    // Build HTML response
+    std::stringstream html;
+
+    html << "<html><head><title>Index of " << requestPath
+         << "</title><style>"
+         << "body{font-family:Arial;} table{width:100%; border-collapse:collapse;}"
+         << "th,td{padding:6px;border-bottom:1px solid #ccc;text-align:left;}"
+         << "</style></head><body>";
+
+    html << "<h2>Index of " << requestPath << "</h2>";
+    html << "<table>";
+    html << "<tr><th>Name</th><th>Size</th><th>Last Modified</th></tr>";
+
+    for (auto &item : items) {
+        html << "<tr>";
+
+        // Build hyperlink relative to request path
+        std::string link = requestPath;
+        if (link[strlen(link)-1] != '/')
+            link += "/";
+        link += item.name;
+        if (item.isDir) link += "/";
+
+        html << "<td><a href=\"" << link << "\">"
+             << item.name << (item.isDir ? "/" : "") << "</a></td>";
+
+        if (item.isDir)
+            html << "<td>--</td>";
+        else
+            html << "<td>" << item.size << "</td>";
+
+        html << "<td>" << ctime(&item.mtime) << "</td>";
+        html << "</tr>";
+    }
+
+    html << "</table></body></html>";
+
+    std::string body = html.str();
+
+    // Header
+    char header[1024];
+    int headerLen = snprintf(header, sizeof(header),
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: text/html\r\n"
+        "Content-Length: %ld\r\n"
+        "\r\n",
+        (long) body.size()
+    );
+
+    write(fd, header, headerLen);
+    write(fd, body.c_str(), body.size());
+}
+
+
+
 pthread_mutex_t accept_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 
@@ -400,7 +506,23 @@ void processHTTPRequest( int fd ) {
     }
   }
 
-  // open file
+  struct stat sb;
+  if (stat(filename, &sb) < 0) {
+    const char* notFound = 
+      "HTTP/1.1 404 Not Found\r\n\r\n"
+      "<h1>404 Not Found </h1>";
+    write(fd, notFound, strlen(notFound);
+    return;
+  }
+
+  // serve a directory
+
+  if (S_ISDIR(sb.st_mode)) {
+    sendDirectoryListing(fd, filename, path);
+    return;
+  }
+
+  // serve a open file
 
   int filefd = open( filename, O_RDONLY );
 
