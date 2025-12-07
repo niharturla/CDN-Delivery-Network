@@ -33,6 +33,7 @@ const char * usage =
 #include <sys/stat.h>   // <-- for fstat
 #include <signal.h>
 #include <fcntl.h>      // <-- for open
+#include <sstream>
 
 // Change this to your own base64(username:password)
 const char* AUTH_REALM = "The_Great_Realm_of_CS252";
