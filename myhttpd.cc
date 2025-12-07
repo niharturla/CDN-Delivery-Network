@@ -355,7 +355,7 @@ void processHTTPRequest(int fd) {
 
         execv(scriptPath, argv);
 
-        perror("evecv");
+        perror("execv");
         exit(1);
       }
 
@@ -363,8 +363,6 @@ void processHTTPRequest(int fd) {
     return;
   }
 
-
-      
 
     // Case 1: root → serve index.html
 if (strcmp(cleanPath, "/") == 0) {
@@ -498,18 +496,13 @@ void sendDirectoryListing(
     //
     std::stringstream html;
 
-    char absbuf[PATH_MAX];
-    realpath(dirpath, absbuf);
-
     html <<
       "HTTP/1.1 200 OK\r\n"
       "Content-Type:text/html\r\n\r\n";
 
     html << "<html><head><title>Index of "
-         << absbuf
+         << requestPath
          << "</title></head><body>\n";
-
-    html << "<h2>Index of " << absbuf << "</h2>";
 
     // Sorting links
     html << "<p>Sort by: "
