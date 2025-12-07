@@ -57,9 +57,9 @@ void* threadWorker(void*);
 void* poolWorker(void*);
 int checkMode(const char*);
 
-void sendDirectoryListing(int fd, const char* dirpath, const char* requestPath);
+void sendDirectoryListing(int fd, const char* dirpath, const char* requestPath, const char* sortMode);
 
-void sendDirectoryListing(int fd, const char* dirpath, const char* requestPath) {
+void sendDirectoryListing(int fd, const char* dirpath, const char* requestPath, const char* sortMode) {
     DIR* dir = opendir(dirpath);
     if (!dir) {
         const char* err =
@@ -103,10 +103,27 @@ void sendDirectoryListing(int fd, const char* dirpath, const char* requestPath) 
 
     closedir(dir);
 
-    // Sort alphabetically
+    // Sorting
     std::sort(items.begin(), items.end(), [](const Item& a, const Item& b){
         return a.name < b.name;
     });
+
+    if (strcmp(sortMode, "size") == 0) {
+    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b){
+        return a.size < b.size;
+    });
+  }
+  else if (strcmp(sortMode, "time") == 0) {
+    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b){
+        return a.mtime < b.mtime;
+    });
+  }
+  else { // default sort by name
+    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b){
+        return a.name < b.name;
+    });
+  }
+
 
     // Build HTML response
     std::stringstream html;
@@ -118,6 +135,12 @@ void sendDirectoryListing(int fd, const char* dirpath, const char* requestPath) 
          << "</style></head><body>";
 
     html << "<h2>Index of " << requestPath << "</h2>";
+    html << "<p>Sort by: "
+     << "<a href=\"" << requestPath << "?sort=name\">Name</a> | "
+     << "<a href=\"" << requestPath << "?sort=size\">Size</a> | "
+     << "<a href=\"" << requestPath << "?sort=time\">Last Modified</a>"
+     << "</p>";
+
     html << "<table>";
     html << "<tr><th>Name</th><th>Size</th><th>Last Modified</th></tr>";
 
@@ -526,8 +549,20 @@ void processHTTPRequest( int fd ) {
 
   // serve a directory
 
+  char sortMode[16] = "name";   // default
+
+  char* q = strchr(path, '?');
+  if (q) {
+    if (strstr(q, "sort=size"))      strcpy(sortMode, "size");
+    else if (strstr(q, "sort=time")) strcpy(sortMode, "time");
+    else strcpy(sortMode, "name");
+
+    *q = '\0';  // Remove the query part from the path for directory lookup
+  }
+
+
   if (S_ISDIR(sb.st_mode)) {
-    sendDirectoryListing(fd, filename, path);
+    sendDirectoryListing(fd, filename, path, sortMode);
     return;
   }
 
