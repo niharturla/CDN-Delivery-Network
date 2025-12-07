@@ -28,6 +28,7 @@ const char * usage =
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <cstring>
 #include <stdio.h>
 #include <time.h>
 #include <sys/stat.h>
@@ -537,4 +538,4 @@ void processHTTPRequest(int fd) {
 
     close(filefd);
 }
-c
+
