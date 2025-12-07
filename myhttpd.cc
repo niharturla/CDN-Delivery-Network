@@ -511,7 +511,7 @@ void processHTTPRequest( int fd ) {
     const char* notFound = 
       "HTTP/1.1 404 Not Found\r\n\r\n"
       "<h1>404 Not Found </h1>";
-    write(fd, notFound, strlen(notFound);
+    write(fd, notFound, strlen(notFound));
     return;
   }
 
