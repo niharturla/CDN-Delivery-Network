@@ -320,7 +320,8 @@ void processHTTPRequest(int fd) {
       // extract the script name and query params
       char scriptPath[4096];
       char script[2048];
-      char *qs = strchr(cleanPath, '?');
+      strcpy(temp, path);
+      char *qs = strchr(temp, '?');
 
       if (qs) {
         *qs = '\0';
@@ -343,7 +344,12 @@ void processHTTPRequest(int fd) {
       if (pid == 0) {
         // redirect stdout to socket
         dup2(fd, STDOUT_FILENO);
+        printf("HTTP/1.1 200 Document follows\r\n");
+        printf("Server: CS252 Lab 5 Server\r\n");
+        print("\r\n");
+        fflush(stdout);
         setenv("REQUEST_METHOD", "GET", 1);
+        setenv("SCRIPT_NAME", scriptName, 1);
         if (qs) {
           setenv("QUERY_STRING", qs, 1);
         } else {
