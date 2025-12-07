@@ -44,6 +44,7 @@ const char * usage =
 #include <string>
 #include <sstream>
 #include <algorithm>
+#include <sys/wait.h>
 
 //
 // AUTH
