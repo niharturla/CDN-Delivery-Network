@@ -319,7 +319,7 @@ void processHTTPRequest(int fd) {
 
       // extract the script name and query params
       char scriptPath[4096];
-      char script[2048];
+      char temp[2048];
       strcpy(temp, path);
       char *qs = strchr(temp, '?');
 
