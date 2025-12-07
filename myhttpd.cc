@@ -405,7 +405,10 @@ void sendDirectoryListing(
     std::vector<Item> items;
 
     while ((e=readdir(dir)) != NULL) {
-        if (!strcmp(e->d_name,".")) continue;
+       // if (!strcmp(e->d_name,".")) continue;
+        if (!strcmp(e->d_name,".") || !strcmp(e->d_name,".."))
+          continue;
+
 
         snprintf(full,sizeof(full),"%s/%s",dirpath,e->d_name);
         if (stat(full,&st)<0) continue;
@@ -462,26 +465,7 @@ void sendDirectoryListing(
     html << "<table border='0' cellpadding='5'>\n";
     html << "<tr><th>Name</th><th>Size</th><th>Last Modified</th></tr>\n";
 
-    // Parent Directory
-    /*
-    std::string parent(requestPath);
-    if (parent.size()>1) {
-        size_t p = parent.find_last_of('/');
-        if (p != std::string::npos) {
-            parent = parent.substr(0,p);
-            if (parent.empty()) parent = "/";
-        }
-    }
-
-    html <<
-      "<tr>"
-      "<td><img src=\"/http-root-dir/icons/back.xbm\"> "
-      "<a href=\"" << parent << "/\">Parent Directory</a></td>"
-      "<td>--</td><td>--</td></tr>\n";
-  */
-
-
-    // ---------------------
+      // ---------------------
     // Build Parent Directory Link
     // ---------------------
     std::string parent = requestPath;
@@ -504,12 +488,12 @@ void sendDirectoryListing(
     if (parent.empty())
       parent = "/";
 
-html <<
-  "<tr>"
-  "<td><img src=\"/icons/back.xbm\"> "
-  "<a href=\"" << parent << "/\">Parent Directory</a></td>"
-  "<td>--</td><td>--</td>"
-  "</tr>\n";
+    html <<
+"<tr>"
+"<td><img src=\"/icons/back.xbm\"> "
+"<a href=\"../\">Parent Directory</a></td>"
+"<td>--</td><td>--</td>"
+"</tr>\n";
 
 
     // Directory entries
