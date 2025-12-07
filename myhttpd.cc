@@ -1,3 +1,8 @@
+/*************************************************************
+ * CS252 – Purdue University
+ * myhttpd: HTTP Server with fork/thread/thread-pool + directory browsing
+ *************************************************************/
+
 const char * usage =
 "                                                               \n"
 "myhttpd:                                                       \n"
@@ -30,51 +35,365 @@ const char * usage =
 #include <string.h>
 #include <stdio.h>
 #include <time.h>
-#include <sys/stat.h>   // <-- for fstat
+#include <sys/stat.h>
 #include <signal.h>
-#include <fcntl.h>      // <-- for open
+#include <fcntl.h>
+#include <dirent.h>
+#include <limits.h>
+#include <vector>
+#include <string>
 #include <sstream>
+#include <algorithm>
 
-
-#include <dirent.h>     // DIR, opendir, readdir, closedir
-#include <vector>       // std::vector
-#include <string>       // std::string
-#include <sstream>      // std::stringstream
-#include <algorithm>    // std::sort
-#include <limits.h>     // PATH_MAX (optional)
-
-// Change this to your own base64(username:password)
+//
+// AUTH
+//
 const char* AUTH_REALM = "The_Great_Realm_of_CS252";
 const char* AUTH_REQUIRED = "bmloYXIxMjM6cHVyZHVlY3MxMjMq";
 
 int QueueLength = 5;
 
-// Processes HTTP request
-void processHTTPRequest( int socket );
-const char* findAuthorizationHeader(const char*);
-void sendUnauthorizedResponse(int);
+void processHTTPRequest(int fd);
 void* threadWorker(void*);
 void* poolWorker(void*);
-int checkMode(const char*);
+void sendUnauthorizedResponse(int fd);
+const char* findAuthorizationHeader(const char*);
+int checkMode(const char* arg);
 
-void sendDirectoryListing(int fd, const char* dirpath, const char* requestPath, const char* sortMode);
+//
+// Directory Browsing Function
+//
+void sendDirectoryListing(
+    int fd,
+    const char* dirpath,
+    const char* requestPath,
+    const char* sortMode
+);
 
-void sendDirectoryListing(int fd, const char* dirpath, const char* requestPath, const char* sortMode) {
-    DIR* dir = opendir(dirpath);
-    if (!dir) {
-        const char* err =
-            "HTTP/1.1 403 Forbidden\r\n"
-            "Content-Type: text/html\r\n"
-            "\r\n"
-            "<h1>403 Forbidden</h1>";
-        write(fd, err, strlen(err));
+pthread_mutex_t accept_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+int checkMode(const char* arg) {
+    if (strcmp(arg, "-f") == 0) return 1;
+    if (strcmp(arg, "-t") == 0) return 2;
+    if (strcmp(arg, "-p") == 0) return 3;
+    return 0;
+}
+
+void* poolWorker(void* arg) {
+    int masterSocket = *(int*)arg;
+
+    while (1) {
+        struct sockaddr_in clientIPAddress;
+        socklen_t alen = sizeof(clientIPAddress);
+
+        pthread_mutex_lock(&accept_mutex);
+        int slaveSocket =
+            accept(masterSocket, (struct sockaddr*)&clientIPAddress, &alen);
+        pthread_mutex_unlock(&accept_mutex);
+
+        if (slaveSocket < 0) continue;
+
+        processHTTPRequest(slaveSocket);
+        close(slaveSocket);
+    }
+}
+
+void* threadWorker(void* arg) {
+    int fd = *(int*)arg;
+    free(arg);
+    processHTTPRequest(fd);
+    close(fd);
+    return NULL;
+}
+
+//
+// MAIN
+//
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        fprintf(stderr, "%s", usage);
+        exit(-1);
+    }
+
+    int port = 8000;
+    bool use_fork = false, use_thread = false, use_pool = false;
+
+    if (argc == 2) {
+        int mode = checkMode(argv[1]);
+        if (mode == 1) use_fork = true;
+        else if (mode == 2) use_thread = true;
+        else if (mode == 3) use_pool = true;
+        else port = atoi(argv[1]);
+    }
+    else if (argc == 3) {
+        int mode = checkMode(argv[1]);
+        if (mode == 1) use_fork = true;
+        if (mode == 2) use_thread = true;
+        if (mode == 3) use_pool = true;
+        port = atoi(argv[2]);
+    }
+    else {
+        fprintf(stderr, "%s", usage);
+        exit(-1);
+    }
+
+    if (port <= 1024 || port >= 65536) {
+        fprintf(stderr, "Invalid port %d\n", port);
+        exit(-1);
+    }
+
+    struct sockaddr_in serverIPAddress;
+    memset(&serverIPAddress, 0, sizeof(serverIPAddress));
+    serverIPAddress.sin_family = AF_INET;
+    serverIPAddress.sin_addr.s_addr = INADDR_ANY;
+    serverIPAddress.sin_port = htons((u_short)port);
+
+    int masterSocket = socket(PF_INET, SOCK_STREAM, 0);
+    if (masterSocket < 0) {
+        perror("socket");
+        exit(-1);
+    }
+
+    int optval = 1;
+    setsockopt(masterSocket, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(int));
+
+    if (bind(masterSocket,
+             (struct sockaddr*)&serverIPAddress,
+             sizeof(serverIPAddress)) < 0) {
+        perror("bind");
+        exit(-1);
+    }
+
+    if (listen(masterSocket, QueueLength) < 0) {
+        perror("listen");
+        exit(-1);
+    }
+
+    // Clean zombies
+    struct sigaction sa;
+    sa.sa_handler = SIG_IGN;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESTART;
+    sigaction(SIGCHLD, &sa, NULL);
+
+    if (use_pool) {
+        pthread_t workers[5];
+        for (int i = 0; i < 5; i++)
+            pthread_create(&workers[i], NULL, poolWorker, &masterSocket);
+
+        while (1) pause();
+    }
+
+    //
+    // MAIN LOOP
+    //
+    while (1) {
+        struct sockaddr_in clientIPAddress;
+        socklen_t alen = sizeof(clientIPAddress);
+
+        int slaveSocket =
+            accept(masterSocket, (struct sockaddr*)&clientIPAddress, &alen);
+
+        if (slaveSocket < 0) continue;
+
+        if (use_fork) {
+            int pid = fork();
+            if (pid == 0) {
+                close(masterSocket);
+                processHTTPRequest(slaveSocket);
+                close(slaveSocket);
+                exit(0);
+            }
+            close(slaveSocket);
+            continue;
+        }
+
+        if (use_thread) {
+            int* fdptr = (int*)malloc(sizeof(int));
+            *fdptr = slaveSocket;
+            pthread_t t;
+            pthread_create(&t, NULL, threadWorker, fdptr);
+            pthread_detach(t);
+            continue;
+        }
+
+        processHTTPRequest(slaveSocket);
+        close(slaveSocket);
+    }
+
+    return 0;
+}
+
+//
+// FIND BASIC AUTH TOKEN
+//
+const char* findAuthorizationHeader(const char* req) {
+    const char* p = strstr(req, "Authorization: Basic ");
+    if (!p) return NULL;
+    p += strlen("Authorization: Basic ");
+
+    static char tok[256];
+    int i = 0;
+    while (p[i] != '\r' && p[i] != '\n' && i < 255) {
+        tok[i] = p[i];
+        i++;
+    }
+    tok[i] = '\0';
+    return tok;
+}
+
+void sendUnauthorizedResponse(int fd) {
+    char buf[1024];
+    int len = snprintf(buf,sizeof(buf),
+        "HTTP/1.1 401 Unauthorized\r\n"
+        "WWW-Authenticate: Basic realm=\"%s\"\r\n\r\n",
+        AUTH_REALM);
+    write(fd, buf, len);
+}
+
+//
+// PROCESS REQUEST
+//
+void processHTTPRequest(int fd) {
+    const int Max = 8*1024;
+    char req[Max+1];
+    int len = 0;
+    unsigned char c;
+
+    while (len < Max && read(fd,&c,1) > 0) {
+        req[len++] = c;
+        if (len >= 4 &&
+            req[len-4]=='\r' && req[len-3]=='\n' &&
+            req[len-2]=='\r' && req[len-1]=='\n') break;
+    }
+    req[len] = 0;
+
+    char method[16], path[2048], proto[16];
+    sscanf(req,"%s %s %s", method, path, proto);
+
+    // BASIC AUTH
+    const char* tok = findAuthorizationHeader(req);
+    if (!tok || strcmp(tok,AUTH_REQUIRED)!=0) {
+        sendUnauthorizedResponse(fd);
         return;
     }
 
-    // Collect directory entries
-    struct dirent* entry;
+    if (strcmp(method,"GET")!=0) {
+        const char* s =
+          "HTTP/1.1 501 Not Implemented\r\nContent-Type:text/html\r\n\r\n"
+          "<h1>501 Not Implemented</h1>";
+        write(fd,s,strlen(s));
+        return;
+    }
+
+    // Prevent directory traversal
+    if (strstr(path,"..")) {
+        const char* s =
+          "HTTP/1.1 403 Forbidden\r\nContent-Type:text/html\r\n\r\n"
+          "<h1>403 Forbidden</h1>";
+        write(fd,s,strlen(s));
+        return;
+    }
+
+    //
+    // MAP URL to filesystem: root = http-root-dir
+    //
+    char cleanPath[2048];
+    strcpy(cleanPath, path);
+
+    // Sorting parameter
+    char sortMode[16] = "name";
+    char* q = strchr(cleanPath,'?');
+    if (q) {
+        if (strstr(q,"sort=size")) strcpy(sortMode,"size");
+        else if (strstr(q,"sort=time")) strcpy(sortMode,"time");
+        else strcpy(sortMode,"name");
+        *q = '\0';
+    }
+
+    char filename[4096];
+
+    if (strcmp(cleanPath,"/")==0) {
+        sprintf(filename,"http-root-dir/htdocs/index.html");
+    }
+    else {
+        // If only one component, search in htdocs
+        const char* p = cleanPath;
+
+        if (p[1] && strchr(p+1,'/') == NULL)
+            sprintf(filename,"http-root-dir/htdocs%s", p);
+        else
+            sprintf(filename,"http-root-dir%s", p);
+    }
+
+    //
+    // Check file/directory
+    //
     struct stat st;
-    char fullpath[4096];
+    if (stat(filename,&st)<0) {
+        const char* s =
+          "HTTP/1.1 404 Not Found\r\n\r\n<h1>404 Not Found</h1>";
+        write(fd,s,strlen(s));
+        return;
+    }
+
+    if (S_ISDIR(st.st_mode)) {
+        sendDirectoryListing(fd, filename, cleanPath, sortMode);
+        return;
+    }
+
+    //
+    // Serve File
+    //
+    int f = open(filename,O_RDONLY);
+    if (f < 0) {
+        const char* nf =
+        "HTTP/1.1 404 Not Found\r\n\r\n<h1>404 Not Found</h1>";
+        write(fd,nf,strlen(nf));
+        return;
+    }
+
+    struct stat sb;
+    fstat(f,&sb);
+
+    char hdr[1024];
+    int hlen = snprintf(hdr,sizeof(hdr),
+        "HTTP/1.1 200 OK\r\nServer:CS252\r\n"
+        "Content-Type:text/html\r\n"
+        "Content-Length:%ld\r\n\r\n",
+        (long)sb.st_size );
+
+    write(fd,hdr,hlen);
+
+    char buf[1024];
+    int n;
+    while ((n=read(f,buf,sizeof(buf)))>0)
+        write(fd,buf,n);
+
+    close(f);
+}
+
+//
+// DIRECTORY LISTING
+//
+void sendDirectoryListing(
+    int fd,
+    const char* dirpath,
+    const char* requestPath,
+    const char* sortMode
+) {
+    DIR* dir = opendir(dirpath);
+    if (!dir) {
+        const char* s =
+          "HTTP/1.1 403 Forbidden\r\nContent-Type:text/html\r\n\r\n"
+          "<h1>403 Forbidden</h1>";
+        write(fd,s,strlen(s));
+        return;
+    }
+
+    struct dirent* e;
+    struct stat st;
+    char full[4096];
 
     struct Item {
         std::string name;
@@ -85,538 +404,117 @@ void sendDirectoryListing(int fd, const char* dirpath, const char* requestPath, 
 
     std::vector<Item> items;
 
-    while ((entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0) continue;
+    while ((e=readdir(dir)) != NULL) {
+        if (!strcmp(e->d_name,".")) continue;
 
-        snprintf(fullpath, sizeof(fullpath), "%s/%s", dirpath, entry->d_name);
+        snprintf(full,sizeof(full),"%s/%s",dirpath,e->d_name);
+        if (stat(full,&st)<0) continue;
 
-        if (stat(fullpath, &st) < 0) continue;
-
-        Item item;
-        item.name = entry->d_name;
-        item.isDir = S_ISDIR(st.st_mode);
-        item.size = (long) st.st_size;
-        item.mtime = (long) st.st_mtime;
-
-        items.push_back(item);
+        Item it;
+        it.name = e->d_name;
+        it.isDir = S_ISDIR(st.st_mode);
+        it.size = (long)st.st_size;
+        it.mtime = (long)st.st_mtime;
+        items.push_back(it);
     }
-
     closedir(dir);
 
     // Sorting
-    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b){
-        return a.name < b.name;
-    });
+    if (!strcmp(sortMode,"size")) {
+        std::sort(items.begin(),items.end(),
+            [](auto&a, auto&b){return a.size<b.size;});
+    }
+    else if (!strcmp(sortMode,"time")) {
+        std::sort(items.begin(),items.end(),
+            [](auto&a, auto&b){return a.mtime<b.mtime;});
+    }
+    else {
+        std::sort(items.begin(),items.end(),
+            [](auto&a, auto&b){return a.name<b.name;});
+    }
 
-    if (strcmp(sortMode, "size") == 0) {
-    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b){
-        return a.size < b.size;
-    });
-  }
-  else if (strcmp(sortMode, "time") == 0) {
-    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b){
-        return a.mtime < b.mtime;
-    });
-  }
-  else { // default sort by name
-    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b){
-        return a.name < b.name;
-    });
-  }
-
-
-    // Build HTML response
+    //
+    // Build HTML
+    //
     std::stringstream html;
 
-    html << "<html><head><title>Index of " << requestPath
-         << "</title><style>"
-         << "body{font-family:Arial;} table{width:100%; border-collapse:collapse;}"
-         << "th,td{padding:6px;border-bottom:1px solid #ccc;text-align:left;}"
-         << "</style></head><body>";
+    char absbuf[PATH_MAX];
+    realpath(dirpath, absbuf);
 
-    html << "<h2>Index of " << requestPath << "</h2>";
+    html <<
+      "HTTP/1.1 200 OK\r\n"
+      "Content-Type:text/html\r\n\r\n";
+
+    html << "<html><head><title>Index of "
+         << absbuf
+         << "</title></head><body>\n";
+
+    html << "<h2>Index of " << absbuf << "</h2>";
+
+    // Sorting links
     html << "<p>Sort by: "
-     << "<a href=\"" << requestPath << "?sort=name\">Name</a> | "
-     << "<a href=\"" << requestPath << "?sort=size\">Size</a> | "
-     << "<a href=\"" << requestPath << "?sort=time\">Last Modified</a>"
-     << "</p>";
+         << "<a href=\"" << requestPath << "?sort=name\">Name</a> | "
+         << "<a href=\"" << requestPath << "?sort=size\">Size</a> | "
+         << "<a href=\"" << requestPath << "?sort=time\">Last Modified</a>"
+         << "</p>";
 
-    html << "<table>";
-    html << "<tr><th>Name</th><th>Size</th><th>Last Modified</th></tr>";
+    // TABLE HEADER
+    html << "<table border='0' cellpadding='5'>\n";
+    html << "<tr><th>Name</th><th>Size</th><th>Last Modified</th></tr>\n";
 
-    for (auto &item : items) {
-        html << "<tr>";
+    // Parent Directory
+    std::string parent(requestPath);
+    if (parent.size()>1) {
+        size_t p = parent.find_last_of('/');
+        if (p != std::string::npos) {
+            parent = parent.substr(0,p);
+            if (parent.empty()) parent = "/";
+        }
+    }
 
-        // Build hyperlink relative to request path
+    html <<
+      "<tr>"
+      "<td><img src=\"/icons/back.xbm\"> "
+      "<a href=\"" << parent << "/\">Parent Directory</a></td>"
+      "<td>--</td><td>--</td></tr>\n";
+
+    // Directory entries
+    for (auto &it : items) {
+        // Build link
         std::string link = requestPath;
-        if (!link.empty() && link.back() != '/')
-            link += "/";
-        link += item.name;
-        if (item.isDir) link += "/";
+        if (!link.empty() && link.back()!='/') link += "/";
+        link += it.name;
+        if (it.isDir) link += "/";
 
-        html << "<td><a href=\"" << link << "\">"
-             << item.name << (item.isDir ? "/" : "") << "</a></td>";
-
-        if (item.isDir)
-            html << "<td>--</td>";
+        // Choose icon
+        std::string icon;
+        if (it.isDir)
+            icon = "<img src=\"/icons/index.gif\">";
+        else if (it.name.size()>=4 &&
+                 it.name.substr(it.name.size()-4)==".gif")
+            icon = "<img src=\"/icons/image.gif\">";
         else
-            html << "<td>" << item.size << "</td>";
+            icon = "<img src=\"/icons/unknown.gif\">";
 
-        html << "<td>" << ctime(&item.mtime) << "</td>";
-        html << "</tr>";
+        // Row output
+        html << "<tr>";
+        html << "<td>" << icon << " "
+             << "<a href=\"" << link << "\">"
+             << it.name << (it.isDir?"/":"")
+             << "</a></td>";
+
+        if (it.isDir)
+            html << "<td>-</td>";
+        else
+            html << "<td>" << it.size << "</td>";
+
+        html << "<td>" << ctime(&it.mtime) << "</td>";
+        html << "</tr>\n";
     }
 
     html << "</table></body></html>";
 
-    std::string body = html.str();
-
-    // Header
-    char header[1024];
-    int headerLen = snprintf(header, sizeof(header),
-        "HTTP/1.1 200 OK\r\n"
-        "Content-Type: text/html\r\n"
-        "Content-Length: %ld\r\n"
-        "\r\n",
-        (long) body.size()
-    );
-
-    write(fd, header, headerLen);
-    write(fd, body.c_str(), body.size());
+    std::string out = html.str();
+    write(fd, out.c_str(), out.size());
 }
-
-
-
-pthread_mutex_t accept_mutex = PTHREAD_MUTEX_INITIALIZER;
-
-
-int checkMode(const char* arg) {
-    if (strcmp(arg, "-f") == 0) return 1;   // fork mode
-    if (strcmp(arg, "-t") == 0) return 2;   // thread per request
-    if (strcmp(arg, "-p") == 0) return 3;   // thread pool
-    return 0;  // not a mode: must be a port
-}
-
-
-void* poolWorker(void* arg) {
-    int masterSocket = *(int*)arg;
-
-    while (1) {
-        struct sockaddr_in clientIPAddress;
-        socklen_t alen = sizeof(clientIPAddress);
-
-        pthread_mutex_lock(&accept_mutex); // add the mutex lock
-        int slaveSocket = accept(masterSocket, 
-            (struct sockaddr*)&clientIPAddress,
-            &alen);
-        pthread_mutex_unlock(&accept_mutex);
-
-        if (slaveSocket < 0) {
-            perror("accept");
-            continue;
-        }
-
-        processHTTPRequest(slaveSocket);
-        close(slaveSocket);
-    }
-
-    return NULL;
-}
-
-
-void* threadWorker(void* arg) {
-    int fd = *(int*)arg;
-    free(arg);                  // we malloc fd, so free it here
-    processHTTPRequest(fd);
-    close(fd);
-
-    return NULL;                // thread exits
-}
-
-
-int main( int argc, char ** argv )
-{
-  // Print usage if not enough arguments
-  if ( argc < 2 ) {
-    fprintf( stderr, "%s", usage );
-    exit( -1 );
-  }
-
-  int port = 8000; // default
-  bool use_fork = false;
-  bool use_thread = false;
-  bool use_pool = false;
-
-  if (argc == 1) {
-    // no flags, no port → default iterative mode
-  }
-  else if (argc == 2) {
-    int mode = checkMode(argv[1]);
-    if (mode == 1) use_fork = true;
-    else if (mode == 2) use_thread = true;
-    else if (mode == 3) use_pool = true;
-    else {
-        port = atoi(argv[1]);  // single argument is a port
-    }
-  }
-  else if (argc == 3) {
-    int mode = checkMode(argv[1]);
-    if (mode == 0) {
-        fprintf(stderr, "%s", usage);
-        exit(-1);
-    }
-    if (mode == 1) use_fork = true;
-    if (mode == 2) use_thread = true;
-    if (mode == 3) use_pool = true;
-
-    port = atoi(argv[2]);
-  }
-  else {
-    fprintf(stderr, "%s", usage);
-    exit(-1);
-  }
-
-  // Validate port range
-  if (port <= 1024 || port >= 65536) {
-    fprintf(stderr, "Invalid port number %d\n", port);
-    exit(-1);
-  }
-
-  // Set the IP address and port for this server
-  struct sockaddr_in serverIPAddress; 
-  memset( &serverIPAddress, 0, sizeof(serverIPAddress) );
-  serverIPAddress.sin_family = AF_INET;
-  serverIPAddress.sin_addr.s_addr = INADDR_ANY;
-  serverIPAddress.sin_port = htons((u_short) port);
-  
-  // Allocate a socket
-  int masterSocket =  socket(PF_INET, SOCK_STREAM, 0);
-  if ( masterSocket < 0) {
-    perror("socket");
-    exit( -1 );
-  }
-
-  // Set socket options to reuse port.
-  int optval = 1; 
-  int err = setsockopt(masterSocket, SOL_SOCKET, SO_REUSEADDR, 
-                       (char *) &optval, sizeof( int ) );
-  if ( err < 0 ) {
-    perror("setsockopt");
-    // not fatal, but good to know
-  }
-   
-  // Bind the socket to the IP address and port
-  int error = bind( masterSocket,
-                    (struct sockaddr *)&serverIPAddress,
-                    sizeof(serverIPAddress) );
-  if ( error ) {
-    perror("bind");
-    exit( -1 );
-  }
-  
-  // Put socket in listening mode
-  error = listen( masterSocket, QueueLength );
-  if ( error ) {
-    perror("listen");
-    exit( -1 );
-  }
-
-  // synchronous, single-threaded server
-
-  struct sigaction sa;
-  sa.sa_handler = SIG_IGN;
-  sigemptyset(&sa.sa_mask);
-  sa.sa_flags = SA_RESTART;
-  sigaction(SIGCHLD, &sa, NULL);
-
-
-
-  if (use_pool) {
-    pthread_t workers[5];
-
-    for (int i = 0; i < 5; i++) {
-        pthread_create(&workers[i], NULL, poolWorker, &masterSocket);
-    }
-
-    // Main thread should wait forever so program doesn’t exit
-    while (1) {
-        pause();
-    }
-  }
-
-
-  while ( 1 ) {
-
-    // Accept incoming connections
-    struct sockaddr_in clientIPAddress;
-    int alen = sizeof( clientIPAddress );
-    int slaveSocket = accept( masterSocket,
-                              (struct sockaddr *)&clientIPAddress,
-                              (socklen_t*)&alen);
-
-    if ( slaveSocket < 0 ) {
-      perror( "accept" );
-      exit( -1 );
-    }
-
-    // fork each process
-
-    if (use_fork) {
-      int ret = fork();
-
-      if (ret < 0) {
-        perror(" fork "); 
-        close(slaveSocket);
-        continue;
-      }
-
-      if (ret == 0) {
-        // in the child, it will process the http request, so what we need to do is call the process func
-        close(masterSocket); // child does not accept further requests
-        processHTTPRequest(slaveSocket);
-        close(slaveSocket);
-        exit(0);
-        // clean up zombie processes
-
-      } else {
-      // parent process waits for another request
-        close(slaveSocket);
-        continue;
-      }
-    }
-    // end use fork
-
-
-    if (use_thread) {
-      // create new thread 
-
-      int *fdptr = (int*) malloc(sizeof(int));
-      *fdptr = slaveSocket;
-      pthread_t thread;
-
-      pthread_create(&thread, NULL, threadWorker, fdptr);
-      pthread_detach(thread);
-      continue; // skip to next accept
-    }
-
-
-    // in the parent process
-
-    processHTTPRequest(slaveSocket);
-    close(slaveSocket);
-
-  }
-
-// end of main
-}
-
-const char* findAuthorizationHeader(const char* request) {
-
-  const char* auth_header = strstr(request, "Authorization: Basic ");
-  if (!auth_header) return NULL;
-
-  auth_header += strlen("Authorization: Basic ");
-
-  static char token[256];
-  int i = 0;
-  
-  while (auth_header[i] != '\r' && auth_header[i] != '\n' && i < 255) {
-
-    token[i] = auth_header[i];
-    i++;
-  }
-
-  token[i] = '\0';
-  return token;
-
-}
-
-void sendUnauthorizedResponse(int fd) {
-    char buffer[1024];
-    int len = snprintf(buffer, sizeof(buffer),
-        "HTTP/1.1 401 Unauthorized\r\n"
-        "WWW-Authenticate: Basic realm=\"%s\"\r\n"
-        "\r\n",
-        AUTH_REALM);
-
-    write(fd, buffer, len);
-}
-
-
-void processHTTPRequest( int fd ) {
-  // Buffer used to store the request from the client
-  const int MaxRequest = 8 * 1024;
-  char request[ MaxRequest + 1 ];
-  int requestLength = 0;
-  int n;
-
-  // Currently character read
-  unsigned char newChar;
-
-  // check if document is a folder
-  
-
-  //
-  // Read until we reach "\r\n\r\n" (end of HTTP headers)
-  //
-  while ( requestLength < MaxRequest &&
-          ( n = read( fd, &newChar, sizeof(newChar) ) ) > 0 ) {
-
-    request[requestLength] = newChar;
-    requestLength++;
-
-    if ( requestLength >= 4 &&
-         request[requestLength-4] == '\015' &&  // \r
-         request[requestLength-3] == '\012' &&  // \n
-         request[requestLength-2] == '\015' &&
-         request[requestLength-1] == '\012') {
-      break;
-    }
-  }
-
-  // Add null terminator
-  request[requestLength] = 0;
-
-  printf("REQUEST:\n%s\n", request );
-
-  // Authentication check
-
-  const char* clientToken = findAuthorizationHeader(request);
-  //printf("%s\n", clientToken);
-  printf("clientToken = %s\n", clientToken ? clientToken : "NULL");
-
-  if (clientToken == NULL || strcmp(clientToken, AUTH_REQUIRED) != 0) {
-    printf("No authetication passed");
-    sendUnauthorizedResponse(fd);
-    close(fd);
-    return;
-  }
-  
-  char method[16], path[1024], protocol[16];
-  sscanf(request, "%s %s %s", method, path, protocol);
-
-  // Reject any path containing ".." (directory traversal)
-  if (strstr(path, "..") != NULL) {
-    const char* forbidden =
-        "HTTP/1.1 403 Forbidden\r\n"
-        "Content-Type: text/html\r\n"
-        "\r\n"
-        "<h1>403 Forbidden</h1>";
-    write(fd, forbidden, strlen(forbidden));
-    return;
-  }
-
-
-  // authetication is ok
-  if (strcmp(method, "GET") != 0) {
-      const char* err =
-            "HTTP/1.1 501 Not Implemented\r\n"
-            "Content-Type: text/html\r\n"
-            "\r\n"
-            "<h1>501 Not Implemented</h1>";
-      write(fd, err, strlen(err));
-      close(fd);
-      return;
-  }
-  // Always serve htdocs and svg
-
-  //const char *fileName = "http-root-dir/htdocs/index.html";
-
-  char filename[2048];
-
-  if (strcmp(path, "/") == 0) {
-    sprintf(filename, "http-root-dir/htdocs/index.html");
-  } else {
-    const char* p = path;
-
-    if (p[1] && strchr(p+1, '/') == NULL) {
-      printf("in htdocs");
-      printf("%s", p);
-      sprintf(filename, "http-root-dir/htdocs%s", p);
-    } else {
-      printf("in root dir");
-      sprintf(filename, "http-root-dir%s", p);
-    }
-  }
-
-  struct stat sb;
-  if (stat(filename, &sb) < 0) {
-    const char* notFound = 
-      "HTTP/1.1 404 Not Found\r\n\r\n"
-      "<h1>404 Not Found </h1>";
-    write(fd, notFound, strlen(notFound));
-    return;
-  }
-
-  // serve a directory
-
-  char sortMode[16] = "name";   // default
-
-  char* q = strchr(path, '?');
-  if (q) {
-    if (strstr(q, "sort=size"))      strcpy(sortMode, "size");
-    else if (strstr(q, "sort=time")) strcpy(sortMode, "time");
-    else strcpy(sortMode, "name");
-
-    *q = '\0';  // Remove the query part from the path for directory lookup
-  }
-
-
-  if (S_ISDIR(sb.st_mode)) {
-    sendDirectoryListing(fd, filename, path, sortMode);
-    return;
-  }
-
-  // serve a open file
-
-  int filefd = open( filename, O_RDONLY );
-
-  if ( filefd < 0 ) {
-    // Simple 404 if index.html is missing
-    const char *notFoundHeader =
-      "HTTP/1.1 404 Not Found\r\n"
-      "Server: CS252\r\n"
-      "Content-type: text/html\r\n"
-      "\r\n";
-    const char *notFoundBody =
-      "<h1>404 Not Found</h1>\n";
-
-    write( fd, notFoundHeader, strlen( notFoundHeader ) );
-    write( fd, notFoundBody, strlen( notFoundBody ) );
-    close( fd );
-    return;
-  }
-
-  // Get file size
-  struct stat statbuf;
-  if ( fstat( filefd, &statbuf ) < 0 ) {
-    perror( "fstat" );
-    close( filefd );
-    close( fd );
-    return;
-  }
-
-  int fileSize = (int) statbuf.st_size;
-
-  // Build and send HTTP response header
-  char header[1024];
-  int headerLen = snprintf( header, sizeof(header),
-    "HTTP/1.1 200 OK\r\n"
-    "Server: CS252\r\n"
-    "Content-type: text/html\r\n"
-    "Content-Length: %d\r\n"
-    "\r\n",
-    fileSize );
-
-  write( fd, header, headerLen );
-
-  // Stream file contents
-  char buffer[1024];
-  while ( (n = read( filefd, buffer, sizeof(buffer) )) > 0 ) {
-    write( fd, buffer, n );
-  }
-
-  close( filefd );
-  close( fd );
-}
-
 
