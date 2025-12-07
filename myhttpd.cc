@@ -126,7 +126,7 @@ void sendDirectoryListing(int fd, const char* dirpath, const char* requestPath) 
 
         // Build hyperlink relative to request path
         std::string link = requestPath;
-        if (link[strlen(link)-1] != '/')
+        if (!link.empty() && link.back() != '/')
             link += "/";
         link += item.name;
         if (item.isDir) link += "/";
