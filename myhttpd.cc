@@ -484,12 +484,7 @@ void processHTTPRequest(int fd) {
     // --- FILE MAPPING ---
 
 
-    // Ensure cleanPath always begins with '/'
-    if (cleanPath[0] != '/') {
-      char temp[1024];
-      sprintf(temp, "/%s", cleanPath);
-      strcpy(cleanPath, temp);
-    }
+    fprintf(stderr, "cleanPath = '%s'\n", cleanPath);
 
     if (strcmp(cleanPath, "/") == 0)
         sprintf(filename, "http-root-dir/htdocs/index.html");
