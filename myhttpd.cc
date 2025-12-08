@@ -481,8 +481,6 @@ void processHTTPRequest(int fd) {
         return;
     }
 
-
-  /*
     // --- FILE MAPPING ---
     if (strcmp(cleanPath, "/") == 0)
         sprintf(filename, "http-root-dir/htdocs/index.html");
@@ -490,7 +488,6 @@ void processHTTPRequest(int fd) {
         sprintf(filename, "http-root-dir%s", cleanPath);
     else
         sprintf(filename, "http-root-dir/htdocs%s", cleanPath);
-*/
 
 
     struct stat st;
