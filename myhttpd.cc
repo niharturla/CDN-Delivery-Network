@@ -86,10 +86,10 @@ void handleStreamPlay(int fd) {
         "\r\n";
     write(fd, header, strlen(header));
 
-    // Loop through the 150 JPEG frames
-    for (int i = 1; i <= 2; i++) {
+    // Stream frames
+    for (int i = 1; i <= 150; i++) {
         char path[256];
-        sprintf(path, "http-root-dir/stream/frame%d.jpg", i);
+        sprintf(path, "http-root-dir/stream/frame%04d.jpg", i);
 
         FILE *fp = fopen(path, "rb");
         if (!fp) continue;
@@ -98,11 +98,10 @@ void handleStreamPlay(int fd) {
         long size = ftell(fp);
         fseek(fp, 0, SEEK_SET);
 
-        unsigned char *buffer = (unsigned char*)malloc(size);
+        unsigned char *buffer = (unsigned char *)malloc(size);
         fread(buffer, 1, size, fp);
         fclose(fp);
 
-        // Send MJPEG frame boundary + header
         dprintf(fd,
             "--frame\r\n"
             "Content-Type: image/jpeg\r\n"
@@ -111,14 +110,11 @@ void handleStreamPlay(int fd) {
             size
         );
 
-        // Send JPEG data
         write(fd, buffer, size);
         write(fd, "\r\n", 2);
 
         free(buffer);
-
-        // Simulate 10 FPS = 100,000 microseconds
-        usleep(100000);
+        usleep(100000);  // 10 FPS
     }
 
     // End of stream
