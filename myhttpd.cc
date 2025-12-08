@@ -481,6 +481,8 @@ void processHTTPRequest(int fd) {
         return;
     }
 
+
+  /*
     // --- FILE MAPPING ---
     if (strcmp(cleanPath, "/") == 0)
         sprintf(filename, "http-root-dir/htdocs/index.html");
@@ -488,6 +490,25 @@ void processHTTPRequest(int fd) {
         sprintf(filename, "http-root-dir%s", cleanPath);
     else
         sprintf(filename, "http-root-dir/htdocs%s", cleanPath);
+*/
+
+
+
+
+   // --- FILE MAPPING ---
+// "/" -> /htdocs/index.html
+if (strcmp(cleanPath, "/") == 0) {
+    sprintf(filename, "http-root-dir/htdocs/index.html");
+}
+// "/icons/..." stays in /icons/
+else if (strncmp(cleanPath, "/icons/", 7) == 0) {
+    sprintf(filename, "http-root-dir%s", cleanPath);
+}
+// Everything else that is not in a subfolder → /htdocs/<file>
+else {
+    sprintf(filename, "http-root-dir%s", cleanPath);
+}
+
 
     struct stat st;
     if (stat(filename, &st) < 0) {
