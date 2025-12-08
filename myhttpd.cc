@@ -59,6 +59,7 @@ void* threadWorker(void*);
 void* poolWorker(void*);
 void sendUnauthorizedResponse(int fd);
 const char* findAuthorizationHeader(const char*);
+const char* get_mime_type(const char*);
 int checkMode(const char* arg);
 
 //
@@ -255,6 +256,27 @@ void sendUnauthorizedResponse(int fd) {
 //
 // PROCESS REQUEST
 //
+
+const char* get_mime_type(const char* path) {
+    const char* ext = strrchr(path, '.');
+    if (!ext) return "text/plain";
+
+    if (strcmp(ext, ".html") == 0 || strcmp(ext, ".htm") == 0)
+        return "text/html";
+    if (strcmp(ext, ".gif") == 0)
+        return "image/gif";
+    if (strcmp(ext, ".jpg") == 0 || strcmp(ext, ".jpeg") == 0)
+        return "image/jpeg";
+    if (strcmp(ext, ".png") == 0)
+        return "image/png";
+    if (strcmp(ext, ".css") == 0)
+        return "text/css";
+    if (strcmp(ext, ".js") == 0)
+        return "application/javascript";
+
+    return "application/octet-stream";
+}
+
 void processHTTPRequest(int fd) {
     const int Max = 8*1024;
     char req[Max+1];
@@ -420,6 +442,18 @@ else {
         "Content-Type:text/html\r\n"
         "Content-Length:%ld\r\n\r\n",
         (long)sb.st_size );
+
+
+   const char* mime = get_mime_type(filename);
+
+    int hlen = snprintf(hdr, sizeof(hdr),
+    "HTTP/1.1 200 OK\r\n"
+    "Server: CS252\r\n"
+    "Content-Type: %s\r\n"
+    "Content-Length: %ld\r\n\r\n",
+      mime, (long)sb.st_size
+    );
+
 
     write(fd,hdr,hlen);
 
