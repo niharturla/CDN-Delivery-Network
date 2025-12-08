@@ -87,7 +87,7 @@ void handleStreamPlay(int fd) {
     write(fd, header, strlen(header));
 
     // Loop through the 150 JPEG frames
-    for (int i = 1; i <= 150; i++) {
+    for (int i = 1; i <= 2; i++) {
         char path[256];
         sprintf(path, "http-root-dir/stream/frame%d.jpg", i);
 
