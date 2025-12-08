@@ -486,6 +486,13 @@ void processHTTPRequest(int fd) {
 
     fprintf(stderr, "cleanPath = '%s'\n", cleanPath);
 
+    if (cleanPath[0] != '/') {
+      char tmp[1024];
+      snprintf(tmp, sizeof(tmp), "/%s", cleanPath);
+      strcpy(cleanPath, tmp);
+    }
+
+
     if (strcmp(cleanPath, "/") == 0)
         sprintf(filename, "http-root-dir/htdocs/index.html");
     else if (strncmp(cleanPath, "/icons/", 7) == 0)
