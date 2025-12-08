@@ -437,14 +437,8 @@ else {
     fstat(f,&sb);
 
     char hdr[1024];
-    int hlen = snprintf(hdr,sizeof(hdr),
-        "HTTP/1.1 200 OK\r\nServer:CS252\r\n"
-        "Content-Type:text/html\r\n"
-        "Content-Length:%ld\r\n\r\n",
-        (long)sb.st_size );
 
-
-   const char* mime = get_mime_type(filename);
+    const char* mime = get_mime_type(filename);
 
     int hlen = snprintf(hdr, sizeof(hdr),
     "HTTP/1.1 200 OK\r\n"
