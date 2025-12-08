@@ -368,7 +368,7 @@ void processHTTPRequest(int fd) {
       html << "HTTP/1.1 200 OK\r\nContent-Type:text/html\r\n\r\n";
       html << "<h1>Server Logs</h1><pre>";
 
-      char line[1024]
+      char line[1024];
       while (fgets(line, sizeof(line), logf)) {
         html << line;
       }
