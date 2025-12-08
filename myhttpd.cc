@@ -487,7 +487,7 @@ void processHTTPRequest(int fd) {
     else if (strncmp(cleanPath, "/icons/", 7) == 0)
         sprintf(filename, "http-root-dir%s", cleanPath);
     else
-        sprintf(filename, "http-root-dir/htdocs%s", cleanPath);
+        sprintf(filename, "http-root-dir/htdocs/%s", cleanPath);
 
 
     struct stat st;
