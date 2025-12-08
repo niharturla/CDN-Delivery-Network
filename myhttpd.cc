@@ -314,67 +314,6 @@ void processHTTPRequest(int fd) {
 
     char filename[4096];
 
-    /*
-
-    // detect cgi-bin
-    if (strncmp(cleanPath, "/cgi-bin/", 9) == 0) {
-
-      // extract the script name and query params
-      char scriptPath[4096];
-      char temp[2048];
-      strcpy(temp, path);
-      char *qs = strchr(temp, '?');
-
-      if (qs) {
-        *qs = '\0';
-        qs++;
-      }
-
-      // qs contains stuff after ?
-      sprintf(scriptPath, "http-root-dir%s", cleanPath);
-      const char* scriptName = cleanPath + 9;
-
-      // fork child to execute cgi
-      int pid = fork();
-      if (pid < 0) {
-        perror("fork");
-        return;
-      }
-
-      // child
-
-      if (pid == 0) {
-        // redirect stdout to socket
-        dup2(fd, STDOUT_FILENO);
-        printf("HTTP/1.1 200 Document follows\r\n");
-        printf("Server: CS252 Lab 5 Server\r\n");
-        printf("\r\n");
-        fflush(stdout);
-        setenv("REQUEST_METHOD", "GET", 1);
-        setenv("SCRIPT_NAME", scriptName, 1);
-        if (qs) {
-          setenv("QUERY_STRING", qs, 1);
-        } else {
-          setenv("QUERY_STRING", "", 1);
-        }
-
-        char* argv[2];
-        argv[0] = (char*) scriptName;
-        argv[1]=NULL;
-
-        printf("%s", scriptPath);
-
-        execv(scriptPath, argv);
-
-
-        perror("execv");
-        exit(1);
-      }
-
-    waitpid(pid, NULL, 0);
-    return;
-  }*/
-
 
   // detect cgi-bin
 if (strncmp(cleanPath, "/cgi-bin/", 9) == 0) {
