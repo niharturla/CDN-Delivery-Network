@@ -52,6 +52,17 @@ const char * usage =
 const char* AUTH_REALM = "The_Great_Realm_of_CS252";
 const char* AUTH_REQUIRED = "bmloYXIxMjM6cHVyZHVlY3MxMjMq";
 
+time_t serverStartTime;
+long totalRequests = 0;
+double minServiceTime = 1e100;
+double maxServiceTime = -1e100;
+
+std::string minURL = "";
+std::string maxURL = "";
+
+pthread_mutex_t stats_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+
 int QueueLength = 5;
 
 void processHTTPRequest(int fd);
@@ -189,6 +200,8 @@ int main(int argc, char** argv) {
     //
     // MAIN LOOP
     //
+
+    serverStartTime = time(NULL);
     while (1) {
         struct sockaddr_in clientIPAddress;
         socklen_t alen = sizeof(clientIPAddress);
@@ -278,10 +291,14 @@ const char* get_mime_type(const char* path) {
 }
 
 void processHTTPRequest(int fd) {
+    clock_t start = clock();
     const int Max = 8*1024;
     char req[Max+1];
     int len = 0;
     unsigned char c;
+
+    char requestPathCopy[2048];
+    requestPathCopy[0]=0;
 
     while (len < Max && read(fd,&c,1) > 0) {
         req[len++] = c;
@@ -293,6 +310,7 @@ void processHTTPRequest(int fd) {
 
     char method[16], path[2048], proto[16];
     sscanf(req,"%s %s %s", method, path, proto);
+    strcpy(requestPathCopy,path);
 
     // BASIC AUTH
     const char* tok = findAuthorizationHeader(req);
@@ -335,6 +353,63 @@ void processHTTPRequest(int fd) {
     }
 
     char filename[4096];
+
+    if (strcmp(cleanPath, "/logs") == 0) {
+      FILE* logf = fopen("http-root-dir/logs.txt", "r");
+      if (!logf) {
+        const char* s = 
+          "HTTP/1.1 200 OK\r\nContent-Type:text/html\r\n\r\n"
+          "<h1>No logs available</h1>";
+        write(fd,s,strlen(s));
+        return;
+      }
+
+      std::stringstream html;
+      html << "HTTP/1.1 200 OK\r\nContent-Type:text/html\r\n\r\n";
+      html << "<h1>Server Logs</h1><pre>";
+
+      char line[1024]
+      while (fgets(line, sizeof(line), logf)) {
+        html << line;
+      }
+      html << "</pre>";
+      fclose(logf);
+
+      std::string out = html.str();
+      write(fd, out.c_str(), out.size());
+      return;
+    }
+
+    if (strcmp(cleanPath, "/stats") == 0) {
+
+      time_t now = time(NULL);
+      long uptime = now - serverStartTime;
+
+      pthread_mutex_lock(&stats_mutex);
+
+      std::stringstream html;
+      html << "HTTP/1.1 200 OK\r\nContent-Type:text/html\r\n\r\n";
+
+      html << "<h1>Server Statistics</h1>";
+      html << "<p><b>Students:</b> Nihar Turlapati</p>";
+      html << "<p><b>Uptime:</b> " << uptime << " seconds</p>";
+      html << "<p><b>Total Requests:</b> " << totalRequests << "</p>";
+
+      html << "<p><b>Minimum Service Time:</b> "
+         << minServiceTime << " seconds<br>"
+         << "URL: " << minURL << "</p>";
+
+      html << "<p><b>Maximum Service Time:</b> "
+         << maxServiceTime << " seconds<br>"
+         << "URL: " << maxURL << "</p>";
+
+      pthread_mutex_unlock(&stats_mutex);
+
+      std::string out = html.str();
+      write(fd, out.c_str(), out.size());
+      return;
+}
+
 
 
   // detect cgi-bin
@@ -457,6 +532,24 @@ else {
         write(fd,buf,n);
 
     close(f);
+
+    clock_t end = clock();
+    double serviceTime = (double)(end-start)/CLOCKS_PER_SEC;
+
+    pthread_mutex_lock(&stats_mutex);
+
+    totalRequests++;
+
+    if (serviceTime < minServiceTime) {
+      minServiceTime = serviceTime;
+      minURL = requestPathCopy;
+    }
+
+    if (serviceTime > maxServiceTIme) {
+      maxServiceTime = serviceTime;
+      maxURL = requestPathCopy;
+    }
+    pthread_mutex_unlock(&stats_mutex);
 }
 
 //
