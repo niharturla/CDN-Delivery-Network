@@ -329,7 +329,8 @@ void processHTTPRequest(int fd) {
     const char* tok = findAuthorizationHeader(req);
     if (!tok || strcmp(tok,AUTH_REQUIRED)!=0) {
         sendUnauthorizedResponse(fd);
-        return;
+       // return;
+        goto end_request;
     }
 
     if (strcmp(method,"GET")!=0) {
@@ -337,7 +338,8 @@ void processHTTPRequest(int fd) {
           "HTTP/1.1 501 Not Implemented\r\nContent-Type:text/html\r\n\r\n"
           "<h1>501 Not Implemented</h1>";
         write(fd,s,strlen(s));
-        return;
+       // return;
+        goto end_request;
     }
 
     // Prevent directory traversal
@@ -346,7 +348,8 @@ void processHTTPRequest(int fd) {
           "HTTP/1.1 403 Forbidden\r\nContent-Type:text/html\r\n\r\n"
           "<h1>403 Forbidden</h1>";
         write(fd,s,strlen(s));
-        return;
+        //return;
+        goto end_request;
     }
 
     //
@@ -374,7 +377,8 @@ void processHTTPRequest(int fd) {
           "HTTP/1.1 200 OK\r\nContent-Type:text/html\r\n\r\n"
           "<h1>No logs available</h1>";
         write(fd,s,strlen(s));
-        return;
+        //return;
+        goto end_request;
       }
 
       std::stringstream html;
@@ -390,7 +394,8 @@ void processHTTPRequest(int fd) {
 
       std::string out = html.str();
       write(fd, out.c_str(), out.size());
-      return;
+      //return;
+      goto end_request;
     }
 
     if (strcmp(cleanPath, "/stats") == 0) {
@@ -420,7 +425,8 @@ void processHTTPRequest(int fd) {
 
       std::string out = html.str();
       write(fd, out.c_str(), out.size());
-      return;
+      //return;
+      goto end_request;
 }
 
 
@@ -441,7 +447,8 @@ if (strncmp(cleanPath, "/cgi-bin/", 9) == 0) {
     int pid = fork();
     if (pid < 0) {
         perror("fork");
-        return;
+       // return;
+        goto end_request;
     }
 
     if (pid == 0) {
@@ -474,7 +481,8 @@ if (strncmp(cleanPath, "/cgi-bin/", 9) == 0) {
 
     // parent waits
     waitpid(pid, NULL, 0);
-    return;
+    //return;
+    goto end_request;
 }
 
 
@@ -502,12 +510,14 @@ if (strncmp(cleanPath, "/cgi-bin/", 9) == 0) {
         const char* s =
           "HTTP/1.1 404 Not Found\r\n\r\n<h1>404 Not Found</h1>";
         write(fd,s,strlen(s));
-        return;
+       // return;
+        goto end_request;
     }
 
     if (S_ISDIR(st.st_mode)) {
         sendDirectoryListing(fd, filename, cleanPath, sortMode);
-        return;
+        //return;
+        goto end_request;
     }
 
     //
@@ -518,7 +528,8 @@ if (strncmp(cleanPath, "/cgi-bin/", 9) == 0) {
         const char* nf =
         "HTTP/1.1 404 Not Found\r\n\r\n<h1>404 Not Found</h1>";
         write(fd,nf,strlen(nf));
-        return;
+       // return;
+        goto end_request;
     }
 
     struct stat sb;
@@ -546,6 +557,8 @@ if (strncmp(cleanPath, "/cgi-bin/", 9) == 0) {
 
     close(f);
 
+end_request:
+
     clock_t end = clock();
     double serviceTime = (double)(end-start)/CLOCKS_PER_SEC;
 
@@ -563,6 +576,7 @@ if (strncmp(cleanPath, "/cgi-bin/", 9) == 0) {
       maxURL = requestPathCopy;
     }
     pthread_mutex_unlock(&stats_mutex);
+    return;
 }
 
 //
@@ -575,7 +589,6 @@ void sendDirectoryListing(
     const char* sortMode
 ) {
 
-    printf("%s",requestPath);
     DIR* dir = opendir(dirpath);
     if (!dir) {
         const char* s =
