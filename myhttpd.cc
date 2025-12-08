@@ -314,6 +314,8 @@ void processHTTPRequest(int fd) {
 
     char filename[4096];
 
+    /*
+
     // detect cgi-bin
     if (strncmp(cleanPath, "/cgi-bin/", 9) == 0) {
 
@@ -371,7 +373,61 @@ void processHTTPRequest(int fd) {
 
     waitpid(pid, NULL, 0);
     return;
-  }
+  }*/
+
+
+  // detect cgi-bin
+if (strncmp(cleanPath, "/cgi-bin/", 9) == 0) {
+
+    char scriptPath[4096];
+    sprintf(scriptPath, "http-root-dir%s", cleanPath);
+
+    // extract query string
+    char *qs = strchr(path, '?');
+    if (qs) {
+        *qs = '\0';
+        qs++;
+    }
+
+    int pid = fork();
+    if (pid < 0) {
+        perror("fork");
+        return;
+    }
+
+    if (pid == 0) {
+        // child
+
+        // redirect stdout to client socket
+        dup2(fd, STDOUT_FILENO);
+
+        // server sends ONLY the HTTP status line
+        printf("HTTP/1.1 200 OK\r\n");
+
+        // DO NOT print Content-type or blank line here
+        fflush(stdout);
+
+        // set CGI environment variables
+        setenv("REQUEST_METHOD", "GET", 1);
+        setenv("SCRIPT_NAME", cleanPath + 9, 1);
+        setenv("QUERY_STRING", qs ? qs : "", 1);
+
+        // build argv
+        char *argv[2];
+        argv[0] = scriptPath;
+        argv[1] = NULL;
+
+        execv(scriptPath, argv);
+
+        perror("execv");
+        exit(1);
+    }
+
+    // parent waits
+    waitpid(pid, NULL, 0);
+    return;
+}
+
 
 
     // Case 1: root → serve index.html
