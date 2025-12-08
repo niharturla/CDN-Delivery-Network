@@ -72,6 +72,7 @@ void* poolWorker(void*);
 void sendUnauthorizedResponse(int fd);
 const char* findAuthorizationHeader(const char*);
 const char* get_mime_type(const char*);
+void updateStats(clock_t, const char*);
 int checkMode(const char* arg);
 
 //
@@ -291,292 +292,252 @@ const char* get_mime_type(const char* path) {
     return "application/octet-stream";
 }
 
-void processHTTPRequest(int fd) {
-    clock_t start = clock();
-    const int Max = 8*1024;
-    char req[Max+1];
-    int len = 0;
-    unsigned char c;
-
-    char requestPathCopy[2048];
-    requestPathCopy[0]=0;
-
-    while (len < Max && read(fd,&c,1) > 0) {
-        req[len++] = c;
-        if (len >= 4 &&
-            req[len-4]=='\r' && req[len-3]=='\n' &&
-            req[len-2]=='\r' && req[len-1]=='\n') break;
-    }
-    req[len] = 0;
-
-    char method[16], path[2048], proto[16];
-    sscanf(req,"%s %s %s", method, path, proto);
-    strcpy(requestPathCopy,path);
-
-    struct sockaddr_in addr;
-    socklen_t addrLen = sizeof(addr);
-
-    getpeername(fd, (struct sockaddr*)&addr, &addrLen);
-    char *clientIP = inet_ntoa(addr.sin_addr);
-
-    FILE *logf = fopen("http-root-dir/logs.txt", "a");
-    if (logf) {
-      fprintf(logf, "%s %s\n", clientIP, path);
-      fclose(logf);
-    }
-
-    // BASIC AUTH
-    const char* tok = findAuthorizationHeader(req);
-    if (!tok || strcmp(tok,AUTH_REQUIRED)!=0) {
-        sendUnauthorizedResponse(fd);
-       // return;
-        goto end_request;
-    }
-
-    if (strcmp(method,"GET")!=0) {
-        const char* s =
-          "HTTP/1.1 501 Not Implemented\r\nContent-Type:text/html\r\n\r\n"
-          "<h1>501 Not Implemented</h1>";
-        write(fd,s,strlen(s));
-       // return;
-        goto end_request;
-    }
-
-    // Prevent directory traversal
-    if (strstr(path,"..")) {
-        const char* s =
-          "HTTP/1.1 403 Forbidden\r\nContent-Type:text/html\r\n\r\n"
-          "<h1>403 Forbidden</h1>";
-        write(fd,s,strlen(s));
-        //return;
-        goto end_request;
-    }
-
-    //
-    // MAP URL to filesystem: root = http-root-dir
-    //
-    char cleanPath[2048];
-    strcpy(cleanPath, path);
-
-    // Sorting parameter
-    char sortMode[16] = "name";
-    char* q = strchr(cleanPath,'?');
-    if (q) {
-        if (strstr(q,"sort=size")) strcpy(sortMode,"size");
-        else if (strstr(q,"sort=time")) strcpy(sortMode,"time");
-        else strcpy(sortMode,"name");
-        *q = '\0';
-    }
-
-    char filename[4096];
-
-    if (strcmp(cleanPath, "/logs") == 0) {
-      FILE* logf = fopen("http-root-dir/logs.txt", "r");
-      if (!logf) {
-        const char* s = 
-          "HTTP/1.1 200 OK\r\nContent-Type:text/html\r\n\r\n"
-          "<h1>No logs available</h1>";
-        write(fd,s,strlen(s));
-        //return;
-        goto end_request;
-      }
-
-      std::stringstream html;
-      html << "HTTP/1.1 200 OK\r\nContent-Type:text/html\r\n\r\n";
-      html << "<h1>Server Logs</h1><pre>";
-
-      char line[1024];
-      while (fgets(line, sizeof(line), logf)) {
-        html << line;
-      }
-      html << "</pre>";
-      fclose(logf);
-
-      std::string out = html.str();
-      write(fd, out.c_str(), out.size());
-      //return;
-      goto end_request;
-    }
-
-    if (strcmp(cleanPath, "/stats") == 0) {
-
-      time_t now = time(NULL);
-      long uptime = now - serverStartTime;
-
-      pthread_mutex_lock(&stats_mutex);
-
-      std::stringstream html;
-      html << "HTTP/1.1 200 OK\r\nContent-Type:text/html\r\n\r\n";
-
-      html << "<h1>Server Statistics</h1>";
-      html << "<p><b>Students:</b> Nihar Turlapati</p>";
-      html << "<p><b>Uptime:</b> " << uptime << " seconds</p>";
-      html << "<p><b>Total Requests:</b> " << totalRequests << "</p>";
-
-      html << "<p><b>Minimum Service Time:</b> "
-         << minServiceTime << " seconds<br>"
-         << "URL: " << minURL << "</p>";
-
-      html << "<p><b>Maximum Service Time:</b> "
-         << maxServiceTime << " seconds<br>"
-         << "URL: " << maxURL << "</p>";
-
-      pthread_mutex_unlock(&stats_mutex);
-
-      std::string out = html.str();
-      write(fd, out.c_str(), out.size());
-      //return;
-      goto end_request;
-}
-
-
-
-  // detect cgi-bin
-if (strncmp(cleanPath, "/cgi-bin/", 9) == 0) {
-
-    char scriptPath[4096];
-    sprintf(scriptPath, "http-root-dir%s", cleanPath);
-
-    // extract query string
-    char *qs = strchr(path, '?');
-    if (qs) {
-        *qs = '\0';
-        qs++;
-    }
-
-    int pid = fork();
-    if (pid < 0) {
-        perror("fork");
-       // return;
-        goto end_request;
-    }
-
-    if (pid == 0) {
-        // child
-
-        // redirect stdout to client socket
-        dup2(fd, STDOUT_FILENO);
-
-        // server sends ONLY the HTTP status line
-        printf("HTTP/1.1 200 OK\r\n");
-
-        // DO NOT print Content-type or blank line here
-        fflush(stdout);
-
-        // set CGI environment variables
-        setenv("REQUEST_METHOD", "GET", 1);
-        setenv("SCRIPT_NAME", cleanPath + 9, 1);
-        setenv("QUERY_STRING", qs ? qs : "", 1);
-
-        // build argv
-        char *argv[2];
-        argv[0] = scriptPath;
-        argv[1] = NULL;
-
-        execv(scriptPath, argv);
-
-        perror("execv");
-        exit(1);
-    }
-
-    // parent waits
-    waitpid(pid, NULL, 0);
-    //return;
-    goto end_request;
-}
-
-
-
-    // Case 1: root → serve index.html
-    if (strcmp(cleanPath, "/") == 0) {
-      sprintf(filename, "http-root-dir/htdocs/index.html");
-    }
-    // Case 2: icons directory stays outside htdocs
-    else if (strncmp(cleanPath, "/icons/", 7) == 0) {
-      sprintf(filename, "http-root-dir%s", cleanPath);
-    }
-    // Case 3: everything else inside htdocs by default
-    else {
-      sprintf(filename, "http-root-dir/htdocs%s", cleanPath);
-    }
-
-
-
-    //
-    // Check file/directory
-    //
-    struct stat st;
-    if (stat(filename,&st)<0) {
-        const char* s =
-          "HTTP/1.1 404 Not Found\r\n\r\n<h1>404 Not Found</h1>";
-        write(fd,s,strlen(s));
-       // return;
-        goto end_request;
-    }
-
-    if (S_ISDIR(st.st_mode)) {
-        sendDirectoryListing(fd, filename, cleanPath, sortMode);
-        //return;
-        goto end_request;
-    }
-
-    //
-    // Serve File
-    //
-    int f = open(filename,O_RDONLY);
-    if (f < 0) {
-        const char* nf =
-        "HTTP/1.1 404 Not Found\r\n\r\n<h1>404 Not Found</h1>";
-        write(fd,nf,strlen(nf));
-       // return;
-        goto end_request;
-    }
-
-    struct stat sb;
-    fstat(f,&sb);
-
-    char hdr[1024];
-
-    const char* mime = get_mime_type(filename);
-
-    int hlen = snprintf(hdr, sizeof(hdr),
-    "HTTP/1.1 200 OK\r\n"
-    "Server: CS252\r\n"
-    "Content-Type: %s\r\n"
-    "Content-Length: %ld\r\n\r\n",
-      mime, (long)sb.st_size
-    );
-
-
-    write(fd,hdr,hlen);
-
-    char buf[1024];
-    int n;
-    while ((n=read(f,buf,sizeof(buf)))>0)
-        write(fd,buf,n);
-
-    close(f);
-
-end_request:
-
+void updateStats(clock_t start, const char* url) {
     clock_t end = clock();
-    double serviceTime = (double)(end-start)/CLOCKS_PER_SEC;
+    double serviceTime = (double)(end - start) / CLOCKS_PER_SEC;
 
     pthread_mutex_lock(&stats_mutex);
 
     totalRequests++;
 
     if (serviceTime < minServiceTime) {
-      minServiceTime = serviceTime;
-      minURL = requestPathCopy;
+        minServiceTime = serviceTime;
+        minURL = url;
+    }
+    if (serviceTime > maxServiceTime) {
+        maxServiceTime = serviceTime;
+        maxURL = url;
     }
 
-    if (serviceTime > maxServiceTime) {
-      maxServiceTime = serviceTime;
-      maxURL = requestPathCopy;
-    }
     pthread_mutex_unlock(&stats_mutex);
-    return;
+}
+
+void processHTTPRequest(int fd) {
+    clock_t start = clock();
+    const int Max = 8192;
+    char req[Max+1];
+    int len = 0;
+    unsigned char c;
+
+    char requestPathCopy[2048];
+    requestPathCopy[0] = 0;
+
+    while (len < Max && read(fd, &c, 1) > 0) {
+        req[len++] = c;
+        if (len >= 4 &&
+            req[len-4]=='\r' && req[len-3]=='\n' &&
+            req[len-2]=='\r' && req[len-1]=='\n')
+            break;
+    }
+    req[len] = 0;
+
+    char method[16], path[2048], proto[16];
+    sscanf(req, "%s %s %s", method, path, proto);
+    strcpy(requestPathCopy, path);
+
+    // --- LOGGING ---
+    struct sockaddr_in addr;
+    socklen_t addrLen = sizeof(addr);
+    getpeername(fd, (struct sockaddr*)&addr, &addrLen);
+    char* clientIP = inet_ntoa(addr.sin_addr);
+
+    FILE *logf = fopen("http-root-dir/logs.txt", "a");
+    if (logf) {
+        fprintf(logf, "%s %s\n", clientIP, path);
+        fclose(logf);
+    }
+
+    // --- AUTH ---
+    const char* tok = findAuthorizationHeader(req);
+    if (!tok || strcmp(tok, AUTH_REQUIRED) != 0) {
+        sendUnauthorizedResponse(fd);
+        updateStats(start, requestPathCopy);
+        return;
+    }
+
+    if (strcmp(method, "GET") != 0) {
+        const char* s =
+          "HTTP/1.1 501 Not Implemented\r\nContent-Type:text/html\r\n\r\n"
+          "<h1>501 Not Implemented</h1>";
+        write(fd, s, strlen(s));
+        updateStats(start, requestPathCopy);
+        return;
+    }
+
+    if (strstr(path,"..")) {
+        const char* s =
+          "HTTP/1.1 403 Forbidden\r\nContent-Type:text/html\r\n\r\n"
+          "<h1>403 Forbidden</h1>";
+        write(fd, s, strlen(s));
+        updateStats(start, requestPathCopy);
+        return;
+    }
+
+    // --- SORTING ---
+    char cleanPath[2048];
+    strcpy(cleanPath, path);
+
+    char sortMode[16] = "name";
+    char* q = strchr(cleanPath, '?');
+    if (q) {
+        if (strstr(q, "sort=size")) strcpy(sortMode, "size");
+        else if (strstr(q, "sort=time")) strcpy(sortMode, "time");
+        else strcpy(sortMode, "name");
+        *q = '\0';
+    }
+
+    char filename[4096];
+
+    // --- /logs PAGE ---
+    if (strcmp(cleanPath, "/logs") == 0) {
+        FILE* logread = fopen("http-root-dir/logs.txt", "r");
+        if (!logread) {
+            const char* msg =
+              "HTTP/1.1 200 OK\r\nContent-Type:text/html\r\n\r\n"
+              "<h1>No logs available</h1>";
+            write(fd, msg, strlen(msg));
+            updateStats(start, requestPathCopy);
+            return;
+        }
+
+        std::stringstream html;
+        html << "HTTP/1.1 200 OK\r\nContent-Type:text/html\r\n\r\n";
+        html << "<h1>Server Logs</h1><pre>";
+
+        char line[1024];
+        while (fgets(line, sizeof(line), logread))
+            html << line;
+
+        html << "</pre>";
+
+        fclose(logread);
+        std::string out = html.str();
+        write(fd, out.c_str(), out.size());
+        updateStats(start, requestPathCopy);
+        return;
+    }
+
+    // --- /stats PAGE ---
+    if (strcmp(cleanPath, "/stats") == 0) {
+        time_t now = time(NULL);
+        long uptime = now - serverStartTime;
+
+        pthread_mutex_lock(&stats_mutex);
+
+        std::stringstream html;
+        html << "HTTP/1.1 200 OK\r\nContent-Type:text/html\r\n\r\n";
+        html << "<h1>Server Statistics</h1>";
+        html << "<p><b>Students:</b> Nihar Turlapati</p>";
+        html << "<p><b>Uptime:</b> " << uptime << " seconds</p>";
+        html << "<p><b>Total Requests:</b> " << totalRequests << "</p>";
+        html << "<p><b>Min Service Time:</b> " << minServiceTime
+             << " sec<br>URL: " << minURL << "</p>";
+        html << "<p><b>Max Service Time:</b> " << maxServiceTime
+             << " sec<br>URL: " << maxURL << "</p>";
+
+        pthread_mutex_unlock(&stats_mutex);
+
+        std::string out = html.str();
+        write(fd, out.c_str(), out.size());
+        updateStats(start, requestPathCopy);
+        return;
+    }
+
+    // --- CGI-BIN ---
+    if (strncmp(cleanPath, "/cgi-bin/", 9) == 0) {
+        char scriptPath[4096];
+        sprintf(scriptPath, "http-root-dir%s", cleanPath);
+
+        char *qs = strchr(path, '?');
+        if (qs) { *qs = '\0'; qs++; }
+
+        int pid = fork();
+        if (pid < 0) {
+            perror("fork");
+            updateStats(start, requestPathCopy);
+            return;
+        }
+
+        if (pid == 0) {
+            dup2(fd, STDOUT_FILENO);
+            printf("HTTP/1.1 200 OK\r\n");
+            fflush(stdout);
+
+            setenv("REQUEST_METHOD", "GET", 1);
+            setenv("SCRIPT_NAME", cleanPath + 9, 1);
+            setenv("QUERY_STRING", qs ? qs : "", 1);
+
+            char* argv[2];
+            argv[0] = scriptPath;
+            argv[1] = NULL;
+
+            execv(scriptPath, argv);
+            perror("execv");
+            exit(1);
+        }
+
+        waitpid(pid, NULL, 0);
+        updateStats(start, requestPathCopy);
+        return;
+    }
+
+    // --- FILE MAPPING ---
+    if (strcmp(cleanPath, "/") == 0)
+        sprintf(filename, "http-root-dir/htdocs/index.html");
+    else if (strncmp(cleanPath, "/icons/", 7) == 0)
+        sprintf(filename, "http-root-dir%s", cleanPath);
+    else
+        sprintf(filename, "http-root-dir/htdocs%s", cleanPath);
+
+    struct stat st;
+    if (stat(filename, &st) < 0) {
+        const char* msg =
+          "HTTP/1.1 404 Not Found\r\n\r\n<h1>404 Not Found</h1>";
+        write(fd, msg, strlen(msg));
+        updateStats(start, requestPathCopy);
+        return;
+    }
+
+    if (S_ISDIR(st.st_mode)) {
+        sendDirectoryListing(fd, filename, cleanPath, sortMode);
+        updateStats(start, requestPathCopy);
+        return;
+    }
+
+    // --- FILE SERVING ---
+    int f = open(filename, O_RDONLY);
+    if (f < 0) {
+        const char* msg =
+          "HTTP/1.1 404 Not Found\r\n\r\n<h1>404 Not Found</h1>";
+        write(fd, msg, strlen(msg));
+        updateStats(start, requestPathCopy);
+        return;
+    }
+
+    struct stat sb;
+    fstat(f, &sb);
+
+    const char* mime = get_mime_type(filename);
+
+    char hdr[1024];
+    int hlen = snprintf(hdr, sizeof(hdr),
+        "HTTP/1.1 200 OK\r\n"
+        "Server: CS252\r\n"
+        "Content-Type: %s\r\n"
+        "Content-Length: %ld\r\n\r\n",
+        mime, (long)sb.st_size
+    );
+
+    write(fd, hdr, hlen);
+
+    char buf[1024];
+    int n;
+    while ((n = read(f, buf, sizeof(buf))) > 0)
+        write(fd, buf, n);
+
+    close(f);
+
+    updateStats(start, requestPathCopy);
 }
 
 //
