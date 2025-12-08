@@ -288,6 +288,9 @@ const char* get_mime_type(const char* path) {
         return "text/css";
     if (strcmp(ext, ".js") == 0)
         return "application/javascript";
+    if (strstr(filename, ".svg"))
+      return "image/svg+xml";
+
 
     return "application/octet-stream";
 }
