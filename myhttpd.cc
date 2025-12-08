@@ -545,7 +545,7 @@ else {
       minURL = requestPathCopy;
     }
 
-    if (serviceTime > maxServiceTIme) {
+    if (serviceTime > maxServiceTime) {
       maxServiceTime = serviceTime;
       maxURL = requestPathCopy;
     }
