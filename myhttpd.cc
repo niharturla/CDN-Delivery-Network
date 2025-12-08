@@ -482,12 +482,21 @@ void processHTTPRequest(int fd) {
     }
 
     // --- FILE MAPPING ---
+
+
+    // Ensure cleanPath always begins with '/'
+    if (cleanPath[0] != '/') {
+      char temp[1024];
+      sprintf(temp, "/%s", cleanPath);
+      strcpy(cleanPath, temp);
+    }
+
     if (strcmp(cleanPath, "/") == 0)
         sprintf(filename, "http-root-dir/htdocs/index.html");
     else if (strncmp(cleanPath, "/icons/", 7) == 0)
         sprintf(filename, "http-root-dir%s", cleanPath);
     else
-        sprintf(filename, "http-root-dir/htdocs/%s", cleanPath);
+        sprintf(filename, "http-root-dir/htdocs%s", cleanPath);
 
 
     struct stat st;
