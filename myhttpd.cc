@@ -74,10 +74,63 @@ const char* findAuthorizationHeader(const char*);
 const char* get_mime_type(const char*);
 void updateStats(clock_t, const char*);
 int checkMode(const char* arg);
+void handleStreamPlay(int);
+
+void handleStreamPlay(int fd) {
+    // Send MJPEG header
+    const char* header =
+        "HTTP/1.1 200 OK\r\n"
+        "Cache-Control: no-cache\r\n"
+        "Connection: keep-alive\r\n"
+        "Content-Type: multipart/x-mixed-replace; boundary=frame\r\n"
+        "\r\n";
+    write(fd, header, strlen(header));
+
+    // Loop through the 150 JPEG frames
+    for (int i = 1; i <= 150; i++) {
+        char path[256];
+        sprintf(path, "http-root-dir/stream/frame%d.jpg", i);
+
+        FILE *fp = fopen(path, "rb");
+        if (!fp) continue;
+
+        fseek(fp, 0, SEEK_END);
+        long size = ftell(fp);
+        fseek(fp, 0, SEEK_SET);
+
+        unsigned char *buffer = (unsigned char*)malloc(size);
+        fread(buffer, 1, size, fp);
+        fclose(fp);
+
+        // Send MJPEG frame boundary + header
+        dprintf(fd,
+            "--frame\r\n"
+            "Content-Type: image/jpeg\r\n"
+            "Content-Length: %ld\r\n"
+            "\r\n",
+            size
+        );
+
+        // Send JPEG data
+        write(fd, buffer, size);
+        write(fd, "\r\n", 2);
+
+        free(buffer);
+
+        // Simulate 10 FPS = 100,000 microseconds
+        usleep(100000);
+    }
+
+    // End of stream
+    write(fd, "--frame--\r\n", strlen("--frame--\r\n"));
+}
+
 
 //
 // Directory Browsing Function
 //
+
+
 void sendDirectoryListing(
     int fd,
     const char* dirpath,
@@ -390,6 +443,13 @@ void processHTTPRequest(int fd) {
     }
 
     char filename[4096];
+
+    if (strcmp(cleanPath, "stream/play") == 0) {
+
+      handleStreamPlay(fd);
+      return;
+
+    }
 
     // --- /logs PAGE ---
     if (strcmp(cleanPath, "/logs") == 0) {
