@@ -28,6 +28,7 @@ const char * usage =
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <arpa/inet.h>
 #include <netdb.h>
 #include <unistd.h>
 #include <pthread.h>
@@ -312,6 +313,18 @@ void processHTTPRequest(int fd) {
     sscanf(req,"%s %s %s", method, path, proto);
     strcpy(requestPathCopy,path);
 
+    struct sockaddr_in addr;
+    socklen_t addrLen = sizeof(addr);
+
+    getpeername(fd, (struct sockaddr*)&addr, &addrLen);
+    char *clientIP = inet_ntoa(addr.sin_addr);
+
+    FILE *logf = fopen("http-root-dir/logs.txt", "a");
+    if (logf) {
+      fprintf(logf, "%s %s\n", clientIP, path);
+      fclose(logf);
+    }
+
     // BASIC AUTH
     const char* tok = findAuthorizationHeader(req);
     if (!tok || strcmp(tok,AUTH_REQUIRED)!=0) {
@@ -467,17 +480,17 @@ if (strncmp(cleanPath, "/cgi-bin/", 9) == 0) {
 
 
     // Case 1: root → serve index.html
-if (strcmp(cleanPath, "/") == 0) {
-    sprintf(filename, "http-root-dir/htdocs/index.html");
-}
-// Case 2: icons directory stays outside htdocs
-else if (strncmp(cleanPath, "/icons/", 7) == 0) {
-    sprintf(filename, "http-root-dir%s", cleanPath);
-}
-// Case 3: everything else inside htdocs by default
-else {
-    sprintf(filename, "http-root-dir/htdocs%s", cleanPath);
-}
+    if (strcmp(cleanPath, "/") == 0) {
+      sprintf(filename, "http-root-dir/htdocs/index.html");
+    }
+    // Case 2: icons directory stays outside htdocs
+    else if (strncmp(cleanPath, "/icons/", 7) == 0) {
+      sprintf(filename, "http-root-dir%s", cleanPath);
+    }
+    // Case 3: everything else inside htdocs by default
+    else {
+      sprintf(filename, "http-root-dir/htdocs%s", cleanPath);
+    }
 
 
 
