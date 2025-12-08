@@ -65,6 +65,7 @@ char *getenv();
 #include <sys/types.h>
 #include "util.h"
 #include <sys/stat.h>
+#include <ctype.h>
 
 #define CONF_FILE "/usr/local/etc/httpd/conf/imagemap.conf"
 

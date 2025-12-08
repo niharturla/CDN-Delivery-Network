@@ -360,7 +360,10 @@ void processHTTPRequest(int fd) {
         argv[0] = (char*) scriptName;
         argv[1]=NULL;
 
+        printf("%s", scriptPath);
+
         execv(scriptPath, argv);
+
 
         perror("execv");
         exit(1);
