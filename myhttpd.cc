@@ -89,7 +89,7 @@ void handleStreamPlay(int fd) {
     // Stream frames
     for (int i = 1; i <= 150; i++) {
         char path[256];
-        sprintf(path, "http-root-dir/stream/frame%04d.jpg", i);
+        sprintf(path, "http-root-dir/stream/frame%d.jpg", i);
 
         FILE *fp = fopen(path, "rb");
         if (!fp) continue;
