@@ -440,7 +440,7 @@ void processHTTPRequest(int fd) {
 
     char filename[4096];
 
-    if (strcmp(cleanPath, "/stream.html") == 0) {
+    if (strcmp(cleanPath, "/stream/play") == 0) {
 
       handleStreamPlay(fd);
       return;
